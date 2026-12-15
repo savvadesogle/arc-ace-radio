@@ -338,7 +338,15 @@ def _ensure_secondary():
         os.makedirs(logs, exist_ok=True)
         log_path = os.path.join(logs, "acemusic-23766.log")
         fh = open(log_path, "ab")
-        env = dict(os.environ, GGML_VK_VISIBLE_DEVICES="0", ACEMUSIC_PYTHON=ACE_PYTHON)
+        env = dict(
+            os.environ,
+            GGML_VK_VISIBLE_DEVICES="0",
+            ACEMUSIC_PYTHON=ACE_PYTHON,
+            # Cap CPU thread pools before AceMusic starts (36 threads per GPU worker).
+            OMP_WAIT_POLICY="PASSIVE",
+            OMP_NUM_THREADS="36",
+            MKL_NUM_THREADS="36",
+        )
         args = [ACE_EXE, "serve", "--port", str(SECONDARY_PORT), "--backend", "pytorch", "--lm-backend", "cpp", "--bits", "4", "--models", ACE_MODELS, "--audio-device", "xpu:1", "--out", ACE2_OUT]
         proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         _sec_set(proc=proc, pid=proc.pid, managed=True, status="starting", log_fh=fh, attempts=_sec.get("attempts", 0) + 1)

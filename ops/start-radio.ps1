@@ -220,10 +220,15 @@ function Start-AceMusicProcess {
     }
 
     # Environment is set inside the child shell command line (per spec), so the
-    # AceMusic process tree inherits GGML_VK_VISIBLE_DEVICES / ACEMUSIC_PYTHON.
+    # AceMusic process tree inherits GGML_VK_VISIBLE_DEVICES / ACEMUSIC_PYTHON
+    # plus OMP/MKL CPU thread limits (must be set before AceMusic starts, so its
+    # workers do not oversubscribe all 72 logical CPUs / spin on barriers).
     $childParts = @(
         "`$env:GGML_VK_VISIBLE_DEVICES = '$GpuIndex'",
         "`$env:ACEMUSIC_PYTHON = '$AcePython'",
+        "`$env:OMP_WAIT_POLICY = 'PASSIVE'",
+        "`$env:OMP_NUM_THREADS = '36'",
+        "`$env:MKL_NUM_THREADS = '36'",
         "& '$AceExe' $aceArgs"
     )
     $childCommand = $childParts -join '; '
