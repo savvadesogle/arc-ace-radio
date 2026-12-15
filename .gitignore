@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+tracks/
+downloads/
+work/
+out-*/
+*.log
+.DS_Store

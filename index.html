@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Нейро радио</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="logo-row">
+      <span class="logo-icon" aria-hidden="true">📡</span>
+      <h1>Нейро радио</h1>
+      <span id="liveBadge" class="live-badge" title="Прямой эфир">
+        <span class="live-dot"></span>эфир
+      </span>
+    </div>
+    <p class="tagline">Вся музыка написана и спета нейросетью на нашей карте. Эфир общий: на каждом жанре все слышат одно и то же.</p>
+  </header>
+
+  <div id="serverBanner" class="banner hidden" role="alert">
+    ⚠️ Сервер радио не отвечает — пытаемся переподключиться…
+  </div>
+
+  <nav class="mode-rows">
+    <div id="goalPills" class="pills" aria-label="Цель эфира"></div>
+    <div id="langPills" class="pills" aria-label="Язык песен"></div>
+  </nav>
+
+  <main class="layout">
+    <section class="left-col">
+
+      <div class="player card">
+        <div class="player-head">
+          <button id="playBtn" class="play-btn" type="button" aria-label="Играть / пауза">
+            <span id="playIcon">▶</span>
+          </button>
+          <div class="track-meta">
+            <div id="trackGenreLine" class="track-genre">—</div>
+            <h2 id="trackTitle">Загружаем эфир…</h2>
+            <div id="trackSub" class="track-sub">подключаемся к серверу радио</div>
+          </div>
+          <span id="statusChip" class="status-chip hidden"></span>
+        </div>
+
+        <canvas id="waveCanvas" class="wave" aria-label="Волна трека. Клик — перемотка."></canvas>
+        <div class="time-row">
+          <span id="curTime">0:00</span>
+          <span id="totTime">0:00</span>
+        </div>
+
+        <div class="controls-row">
+          <label class="volume">
+            <span aria-hidden="true">🔊</span>
+            <input id="volSlider" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость">
+          </label>
+          <span class="spacer"></span>
+          <button id="eqToggleBtn" class="ghost-btn is-active" type="button">🎚 Эквалайзер</button>
+          <button id="lyricsBtn" class="ghost-btn" type="button">📄 Слова</button>
+          <button id="skipBtn" class="ghost-btn" type="button">⏭ Следующий</button>
+        </div>
+
+        <div class="next-row">
+          <span id="nextLabel" class="next-label">Дальше: —</span>
+          <button id="saveBtn" class="ghost-btn" type="button">🔖 Сохранить</button>
+        </div>
+
+        <div id="genNotice" class="gen-notice hidden"></div>
+
+        <div id="lyricsPanel" class="lyrics-panel hidden">
+          <div id="trackCaption" class="caption"></div>
+          <pre id="trackLyrics" class="lyrics-text"></pre>
+        </div>
+
+        <div id="eqPanel" class="eq-panel">
+          <div id="eqPresets" class="eq-presets"></div>
+          <div class="eq-body">
+            <div id="eqSliders" class="eq-sliders"></div>
+            <div id="coverArt" class="cover-art" aria-hidden="true">
+              <span id="coverIcon">🎵</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details id="settingsPanel" class="card settings-card">
+        <summary>Расширенные настройки</summary>
+        <div class="settings-grid">
+          <label class="field">
+            <span>Сид (-1 для случайного значения)</span>
+            <input id="setSeed" type="number" step="1" value="-1">
+          </label>
+          <label class="field">
+            <span>Треков вперёд (буфер эфира)</span>
+            <span class="stepper">
+              <button id="bufMinus" class="step-btn" type="button" aria-label="Меньше">−</button>
+              <input id="setBuffer" type="number" min="1" max="5" step="1" value="2">
+              <button id="bufPlus" class="step-btn" type="button" aria-label="Больше">+</button>
+            </span>
+          </label>
+          <label class="field">
+            <span>Солвер DiT</span>
+            <select id="setSampler">
+              <option value="AB3" selected>AB3</option>
+              <option value="Midpoint">Midpoint</option>
+              <option value="Euler16">Euler16</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Шаги DiT</span>
+            <input id="setSteps" type="number" min="1" step="1" value="15">
+          </label>
+          <label class="field">
+            <span>Пересчитать хвост</span>
+            <select id="setRedo">
+              <option value="12">Кадров: 12</option>
+              <option value="16" selected>Кадров: 16</option>
+              <option value="32">Кадров: 32</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Обновление нотной записи</span>
+            <select id="setScoreBatch">
+              <option value="4" selected>Тактов: 4</option>
+              <option value="8">Тактов: 8</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Длительность трека</span>
+            <select id="setDuration">
+              <option value="90">90 секунд</option>
+              <option value="120" selected>120 секунд</option>
+              <option value="150">150 секунд</option>
+              <option value="180">180 секунд</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">
+          «Треков вперёд» — сколько готовых песен сервер держит в запасе. Генерация на бэкенде идёт
+          по одной (параллельность = 1), запас просто заранее сглаживает паузы между треками.
+        </p>
+        <button id="generateBtn" class="primary-btn" type="button">Сгенерировать</button>
+      </details>
+
+      <section class="history-block">
+        <h3>Сегодня в эфире</h3>
+        <div id="historyList" class="history-list"></div>
+        <p id="historyEmpty" class="muted">Пока пусто — первый трек уже генерируется.</p>
+      </section>
+
+    </section>
+
+    <aside class="genres-col">
+      <div id="genreList" class="genre-list" aria-label="Жанры"></div>
+    </aside>
+  </main>
+
+</div>
+
+<audio id="player" preload="auto"></audio>
+<audio id="nextPlayer" preload="auto" class="hidden-audio"></audio>
+
+<script src="presets.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

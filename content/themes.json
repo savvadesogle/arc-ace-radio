@@ -1,0 +1,524 @@
+{
+  "goals": {
+    "mix": {
+      "topics_ru": [
+        "Ночной город включается огнями по пути домой",
+        "Случайная встреча в поезде на рассвете",
+        "Летний вечер на крыше с видом на реку",
+        "Первый день отпуска: чемодан собран, карта ещё не открыта",
+        "Фонари, мокрый асфальт и разговор до утра",
+        "Маленький праздник посреди обычного будня"
+      ],
+      "topics_en": [
+        "Night city lights flicker on as you head home",
+        "Chance meeting on a dawn train",
+        "Summer evening on a rooftop above the river",
+        "First day of vacation, suitcase packed, map still folded",
+        "Streetlights, wet asphalt and a conversation until morning",
+        "A small celebration in the middle of an ordinary weekday"
+      ],
+      "moods_en": [
+        "varied and uplifting",
+        "radio-friendly",
+        "seamless flow",
+        "easygoing surprise"
+      ]
+    },
+    "workout": {
+      "topics_ru": [
+        "Тренировка перед рассветом, пока город ещё спит",
+        "Последний круг на стадионе под первые лучи солнца",
+        "Пробежка по пустым улицам в утреннем тумане",
+        "Сборка воли перед тяжёлым подходом",
+        "Утренний подъём в гору через хвойный лес",
+        "Соревнование с собственной вчерашней версией"
+      ],
+      "topics_en": [
+        "Training before dawn while the city still sleeps",
+        "Last lap around the track under the first rays of sun",
+        "Run through foggy empty streets at sunrise",
+        "Gathering resolve before a heavy lift",
+        "Morning climb through a pine forest",
+        "Competing with yesterday's version of yourself"
+      ],
+      "moods_en": [
+        "powerful",
+        "motivating",
+        "driven",
+        "early-morning adrenaline"
+      ]
+    },
+    "focus": {
+      "topics_ru": [
+        "Тихая библиотека за час до открытия",
+        "Финальная правка проекта перед сдачей",
+        "Одна задача за раз — до самого обеда",
+        "Черновик, который наконец складывается в текст",
+        "Подготовка к экзамену в вечерней тишине",
+        "План на неделю на чистом листе бумаги"
+      ],
+      "topics_en": [
+        "Quiet library an hour before opening",
+        "Final project edit before the deadline",
+        "One task at a time, all the way to lunch",
+        "A rough draft that finally becomes a finished text",
+        "Exam preparation in the evening quiet",
+        "A weekly plan on a clean sheet of paper"
+      ],
+      "moods_en": [
+        "calm",
+        "clear-headed",
+        "steady",
+        "distraction-free"
+      ]
+    },
+    "chill": {
+      "topics_ru": [
+        "Вечер на балконе, чай и закат над крышами",
+        "Чтение под пледом в дождливую погоду",
+        "Прогулка вдоль реки после жаркого дня",
+        "Старые фотографии и разговор ни о чём",
+        "Звёзды над тихим дачным посёлком",
+        "Тихий вечер с гитарой у открытого окна"
+      ],
+      "topics_en": [
+        "Evening on the balcony, tea and sunset over rooftops",
+        "Reading under a blanket on a rainy day",
+        "Walk along the river after a hot day",
+        "Old photographs and a conversation about nothing",
+        "Stars above a quiet summer-cottage village",
+        "Quiet evening with a guitar by an open window"
+      ],
+      "moods_en": [
+        "warm",
+        "dreamy",
+        "unhurried",
+        "evening glow"
+      ]
+    },
+    "drive": {
+      "topics_ru": [
+        "Ночная трасса, фары выхватывают разметку из темноты",
+        "Дорога к морю с остановкой у придорожной заправки",
+        "Рассветная поездка навстречу новому городу",
+        "Плейлист на всю дорогу и термос на переднем сиденье",
+        "Петля серпантина над утренним морем",
+        "Возвращение домой по дороге, которую знаешь наизусть"
+      ],
+      "topics_en": [
+        "Night highway, headlights carving the lane markings from darkness",
+        "Road trip to the sea with a stop at a roadside station",
+        "Sunrise drive toward a new city",
+        "Playlist for the whole road and a thermos on the passenger seat",
+        "Switchback mountain road above a morning sea",
+        "Driving home along a road you know by heart"
+      ],
+      "moods_en": [
+        "confident",
+        "free",
+        "forward-moving",
+        "window-down freedom"
+      ]
+    },
+    "party": {
+      "topics_ru": [
+        "Танцпол под открытым небом в последнюю ночь лета",
+        "Дружеский вечер, который незаметно стал праздником",
+        "Фейерверк над набережной и смех в толпе",
+        "День рождения в тесной квартире с гирляндами",
+        "Танцы на кухне под любимые песни",
+        "Уличный фестиваль и первая встреча лета"
+      ],
+      "topics_en": [
+        "Open-air dance floor on the last night of summer",
+        "Friends' evening that quietly became a celebration",
+        "Fireworks over the embankment and laughter in the crowd",
+        "Birthday party in a small apartment strung with lights",
+        "Dancing in the kitchen to favorite songs",
+        "Street festival and the first meeting of summer"
+      ],
+      "moods_en": [
+        "joyful",
+        "euphoric",
+        "danceable",
+        "sparkling"
+      ]
+    },
+    "sleep": {
+      "topics_ru": [
+        "Медленное засыпание под шум дождя за окном",
+        "Лунный свет через занавеску в тихой спальне",
+        "Колыбельная для уставшего города",
+        "Сонный перелёт через облака к утреннему берегу",
+        "Тишина после долгого дня, кот сворачивается клубком",
+        "Звёздное небо над заснувшим посёлком"
+      ],
+      "topics_en": [
+        "Drifting off to the sound of rain outside",
+        "Moonlight through the curtain in a quiet bedroom",
+        "A lullaby for a tired city",
+        "A dream flight through clouds to a morning shore",
+        "Silence after a long day, a cat curling into a ball",
+        "Starry sky over a sleeping village"
+      ],
+      "moods_en": [
+        "soft",
+        "soothing",
+        "drowsy",
+        "quiet"
+      ]
+    }
+  },
+  "genres": {
+    "pop": {
+      "caption_en": "modern pop, 105 BPM, polished synths, punchy drums, bright piano and bass guitar, catchy and uplifting",
+      "topics_ru": [
+        "Летняя влюблённость в парке у фонтана",
+        "Побег из города на выходные вдвоём",
+        "Танец под дождём после долгой разлуки",
+        "Праздничный вечер и тост за начало новой главы"
+      ],
+      "topics_en": [
+        "Summer crush by the park fountain",
+        "Weekend escape from the city for two",
+        "Dancing in the rain after a long separation",
+        "A festive evening and a toast to a new chapter"
+      ],
+      "title_seeds_ru": [
+        "Фонтан в июле",
+        "Выходные вдвоём",
+        "После дождя — танцы",
+        "Новая глава",
+        "Лето между нами",
+        "Свет в окне"
+      ],
+      "title_seeds_en": [
+        "July Fountain",
+        "Weekend for Two",
+        "Dancing After Rain",
+        "New Chapter",
+        "Summer Between Us",
+        "Light in the Window"
+      ]
+    },
+    "rock": {
+      "caption_en": "energetic rock, 128 BPM, distorted electric guitars, driving bass and live drums, powerful and rebellious",
+      "topics_ru": [
+        "Ночной рейд по пустым улицам города",
+        "Последний концерт в старом клубе перед закрытием",
+        "Первая репетиция группы в гараже на окраине",
+        "Гроза над шоссе, громкость на максимум"
+      ],
+      "topics_en": [
+        "Midnight ride through empty city streets",
+        "Last gig at an old club before it closes",
+        "First band rehearsal in a garage on the edge of town",
+        "Thunderstorm over the highway, volume all the way up"
+      ],
+      "title_seeds_ru": [
+        "Пустые улицы в полночь",
+        "Последний концерт",
+        "Гараж на окраине",
+        "Гроза над шоссе",
+        "Громкость на максимум",
+        "Стена и микрофон"
+      ],
+      "title_seeds_en": [
+        "Empty Streets at Midnight",
+        "The Last Gig",
+        "Garage on the Edge of Town",
+        "Thunderstorm Highway",
+        "Volume All the Way Up",
+        "Wall and Microphone"
+      ]
+    },
+    "hiphop": {
+      "caption_en": "hip-hop, 92 BPM, deep 808 bass, crisp hi-hats, chopped sample and synth stabs, confident and rhythmic",
+      "topics_ru": [
+        "Путь от уличного микрофона до большой сцены",
+        "Ночной город, блок за блоком до домашней студии",
+        "Тренировка фристайла в подъезде после школы",
+        "Бит из звуков города: сирены, шаги, двери"
+      ],
+      "topics_en": [
+        "From a street microphone to a big stage",
+        "Through the night city, block by block, to a bedroom studio",
+        "Freestyle practice in the stairwell after school",
+        "A beat made from city sounds: sirens, footsteps, doors"
+      ],
+      "title_seeds_ru": [
+        "Блок за блоком",
+        "Студия в спальне",
+        "Фристайл после школы",
+        "Ритм города",
+        "Уличный микрофон",
+        "Ночная смена"
+      ],
+      "title_seeds_en": [
+        "Block by Block",
+        "Bedroom Studio",
+        "After-School Freestyle",
+        "City Rhythm",
+        "Street Microphone",
+        "Night Shift"
+      ]
+    },
+    "synthwave": {
+      "caption_en": "synthwave, 102 BPM, analog synth arpeggios, pulsing bassline, gated drums, nostalgic neon mood",
+      "topics_ru": [
+        "Ночная поездка по неоновой набережной",
+        "Город восьмидесятых в огнях вывесок и хрома",
+        "Последний сеанс в кинотеатре драйв-ин",
+        "Письмо, найденное в старой кассете"
+      ],
+      "topics_en": [
+        "Night drive along a neon waterfront",
+        "An eighties city of signs and chrome",
+        "Last show at a drive-in theater",
+        "A letter found inside an old cassette"
+      ],
+      "title_seeds_ru": [
+        "Неоновая набережная",
+        "Хром и вывески",
+        "Драйв-ин",
+        "Кассета с письмом",
+        "Полночный эфир",
+        "Лето 1986-го"
+      ],
+      "title_seeds_en": [
+        "Neon Waterfront",
+        "Chrome and Signs",
+        "Drive-In",
+        "Cassette Letter",
+        "Midnight Broadcast",
+        "Summer of 1986"
+      ]
+    },
+    "lofi": {
+      "caption_en": "lo-fi hip-hop, 75 BPM, dusty piano chords, soft vinyl crackle, mellow drums and warm bass, cozy and nostalgic",
+      "topics_ru": [
+        "Дождливый вечер с учебником и какао",
+        "Старая квартира, чай и книги на полу",
+        "Прогулка по осеннему парку с наушниками",
+        "Письмо себе через десять лет"
+      ],
+      "topics_en": [
+        "Rainy evening with a textbook and cocoa",
+        "Old apartment, tea and books on the floor",
+        "Autumn park walk with headphones",
+        "A letter to yourself ten years from now"
+      ],
+      "title_seeds_ru": [
+        "Какао и учебник",
+        "Книги на полу",
+        "Осенний парк",
+        "Письмо через десять лет",
+        "Дождь за окном",
+        "Тёплая комната"
+      ],
+      "title_seeds_en": [
+        "Cocoa and a Textbook",
+        "Books on the Floor",
+        "Autumn Park",
+        "Ten Years From Now",
+        "Rain Outside",
+        "Warm Room"
+      ]
+    },
+    "house": {
+      "caption_en": "house music, 124 BPM, four-on-the-floor kick, deep rolling bassline, bright piano chords, euphoric and danceable",
+      "topics_ru": [
+        "Открытая терраса клуба на рассвете",
+        "Танцпол, который не хочет заканчиваться",
+        "Вечеринка на крыше над вечерним городом",
+        "Летняя ночь и волна баса под ногами"
+      ],
+      "topics_en": [
+        "Club terrace at sunrise",
+        "A dance floor that refuses to end",
+        "Rooftop party above the evening city",
+        "Summer night and a bassline under your feet"
+      ],
+      "title_seeds_ru": [
+        "Рассвет на террасе",
+        "Танцпол не спит",
+        "Крыша над городом",
+        "Летняя ночь",
+        "Волна баса",
+        "До утра"
+      ],
+      "title_seeds_en": [
+        "Sunrise Terrace",
+        "The Dance Floor Stays Open",
+        "Rooftop Above the City",
+        "Summer Night",
+        "Bassline Waves",
+        "Until Morning"
+      ]
+    },
+    "dnb": {
+      "caption_en": "drum and bass, 174 BPM, fast breakbeats, deep sub-bass, atmospheric pads, intense and futuristic",
+      "topics_ru": [
+        "Погоня по неоновым крышам ночного города",
+        "Спортивный спринт перед самым рассветом",
+        "Курьер будущего мчится сквозь дождь и неон",
+        "Последний поезд метро и пульс на пределе"
+      ],
+      "topics_en": [
+        "Chase across the neon rooftops of a night city",
+        "Sprint training just before dawn",
+        "A courier of the future racing through rain and neon",
+        "Last metro train and a pulse at its limit"
+      ],
+      "title_seeds_ru": [
+        "По крышам",
+        "Спринт к рассвету",
+        "Курьер в неоне",
+        "Последний поезд",
+        "Пульс на пределе",
+        "Дождь и скорость"
+      ],
+      "title_seeds_en": [
+        "Across the Rooftops",
+        "Sprint to Dawn",
+        "Neon Courier",
+        "Last Train",
+        "Pulse at the Limit",
+        "Rain and Speed"
+      ]
+    },
+    "jazz": {
+      "caption_en": "jazz, 92 BPM, walking bass, brushed drums, saxophone and piano, swinging and smoky",
+      "topics_ru": [
+        "Дымный бар после полуночи и саксофон у сцены",
+        "Вечер в старом кафе с живым трио",
+        "Дождь, зонт и джаз из открытого окна",
+        "Танец в пустом зале под рояль"
+      ],
+      "topics_en": [
+        "Smoky bar after midnight, saxophone by the stage",
+        "Evening in an old cafe with a live trio",
+        "Rain, an umbrella and jazz from an open window",
+        "A dance in an empty hall to grand piano"
+      ],
+      "title_seeds_ru": [
+        "После полуночи",
+        "Старое кафе",
+        "Дождь и саксофон",
+        "Пустой зал",
+        "Медленный танец",
+        "Трио у окна"
+      ],
+      "title_seeds_en": [
+        "After Midnight",
+        "The Old Cafe",
+        "Rain and Saxophone",
+        "Empty Hall",
+        "Slow Dance",
+        "Trio by the Window"
+      ]
+    },
+    "indiefolk": {
+      "caption_en": "indie folk, 98 BPM, fingerpicked acoustic guitar, soft piano, brushed drums, warm and heartfelt",
+      "topics_ru": [
+        "Поездка в деревню к бабушкиному дому",
+        "Костёр у озера и песни под гитару до звёзд",
+        "Письмо от друга, уехавшего за море",
+        "Утренний туман над полем и велосипед"
+      ],
+      "topics_en": [
+        "Trip to a village house at grandmother's",
+        "Campfire by a lake and guitar songs under the stars",
+        "A letter from a friend who moved overseas",
+        "Morning fog over a field and a bicycle ride"
+      ],
+      "title_seeds_ru": [
+        "Дом у бабушки",
+        "Костёр у озера",
+        "Письмо из-за моря",
+        "Туман над полем",
+        "Дорога в деревню",
+        "Звёзды над озером"
+      ],
+      "title_seeds_en": [
+        "Grandmother's House",
+        "Campfire by the Lake",
+        "Letter from Overseas",
+        "Fog Over the Field",
+        "Road to the Village",
+        "Stars Over the Lake"
+      ]
+    },
+    "ambient": {
+      "caption_en": "ambient, 60 BPM, soft synth pads, gentle piano notes, airy textures, spacious and serene",
+      "topics_ru": [
+        "Медленный рассвет над тихим озером",
+        "Облака над заснеженным полем",
+        "Дрейф на плоту по спокойной реке",
+        "Пустой берег моря на рассвете"
+      ],
+      "topics_en": [
+        "Slow dawn over a quiet lake",
+        "Clouds above a snowy field",
+        "Drifting on a raft down a calm river",
+        "Empty seashore at dawn"
+      ],
+      "title_seeds_ru": [
+        "Рассвет над озером",
+        "Снежное поле",
+        "Тихая река",
+        "Пустой берег",
+        "Дрейф",
+        "Облака над полем"
+      ],
+      "title_seeds_en": [
+        "Dawn Over the Lake",
+        "Snowy Field",
+        "Quiet River",
+        "Empty Shore",
+        "Drift",
+        "Clouds Over the Field"
+      ]
+    },
+    "orchestral": {
+      "caption_en": "orchestral cinematic music, 88 BPM, sweeping strings, brass fanfares, piano and timpani, epic and emotional",
+      "topics_ru": [
+        "Путешествие через горы к древнему замку",
+        "Корабль выходит в туманное море на рассвете",
+        "Герой возвращается домой после долгого пути",
+        "Город просыпается под утреннюю церемонию"
+      ],
+      "topics_en": [
+        "Journey through mountains to an ancient castle",
+        "A ship sails into a foggy sea at dawn",
+        "A hero returns home after a long journey",
+        "A city wakes under a morning ceremony"
+      ],
+      "title_seeds_ru": [
+        "Дорога к замку",
+        "Туманное море",
+        "Возвращение домой",
+        "Утро в горах",
+        "Парад на рассвете",
+        "Эпилог пути"
+      ],
+      "title_seeds_en": [
+        "Road to the Castle",
+        "Foggy Sea",
+        "Homecoming",
+        "Morning in the Mountains",
+        "Dawn Ceremony",
+        "Epilogue of the Journey"
+      ]
+    }
+  },
+  "energy_en": {
+    "mix": "varied and balanced energy, seamless flow",
+    "workout": "powerful, motivating, high-energy drive",
+    "focus": "calm, focused, steady concentration",
+    "chill": "relaxed, dreamy, laid-back warmth",
+    "drive": "confident, forward-moving, road-trip energy",
+    "party": "joyful, danceable, celebratory energy",
+    "sleep": "soft, soothing, gentle and sleepy"
+  }
+}
