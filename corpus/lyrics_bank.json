@@ -1,0 +1,1518 @@
+{
+  "genres": {
+    "pop": {
+      "ru": {
+        "titles": [
+          "Летний ритм",
+          "Тёплый ветер",
+          "Наш город",
+          "Новая волна",
+          "Свет фонарей",
+          "Твой смех",
+          "До рассвета",
+          "Море рядом"
+        ],
+        "verses": [
+          [
+            "Мы ловим тёплый ветер этим тёплым вечером",
+            "Город зажигает вечерние огни пока город не уснёт",
+            "Ты смеёшься над крышами домов до самого рассвета",
+            "Мы танцуем по пустым улицам на краю уходящего лета"
+          ],
+          [
+            "Лето пахнет тёплым асфальтом в ритме наших сердец",
+            "Мы считаем звёзды над рекой под шум вечернего ветра",
+            "Твой взгляд находит меня в толпе этим тёплым вечером",
+            "Мы держимся за руки крепко пока город не уснёт"
+          ],
+          [
+            "Ночной город дышит неоном до самого рассвета",
+            "Мы поём любимые песни хором на краю уходящего лета",
+            "Ты рисуешь свет на мокром асфальте в ритме наших сердец",
+            "Мы встречаем вечер у речного моста под шум вечернего ветра"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы горим ярче фонарей до самого рассвета",
+            "Сердце стучит в такт барабанов на краю уходящего лета",
+            "Музыка несёт нас по улицам в ритме наших сердец",
+            "Ты мой самый громкий припев под шум вечернего ветра"
+          ],
+          [
+            "Мы танцуем без всякой причины этим тёплым вечером",
+            "Лето держит нас за руки пока город не уснёт",
+            "Свет неонов рисует наши тени до самого рассвета",
+            "Голоса сливаются в один хор на краю уходящего лета"
+          ],
+          [
+            "Мы взлетаем над ночным городом в ритме наших сердец",
+            "Ритм ведёт нас по набережной под шум вечернего ветра",
+            "Твой смех громче всех инструментов этим тёплым вечером",
+            "Мы оставляем след из света пока город не уснёт"
+          ]
+        ],
+        "bridges": [
+          [
+            "Тихо гудит вечерний город в ритме наших сердец",
+            "Мы молчим глядя на звёзды под шум вечернего ветра"
+          ],
+          [
+            "Тёплый ветер играет с волосами этим тёплым вечером",
+            "Ночь обещает нам новый день пока город не уснёт"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Summer Rhythm",
+          "Warm Wind",
+          "Our City",
+          "New Wave",
+          "Street Lights",
+          "Your Laugh",
+          "Till Morning",
+          "Sea Breeze"
+        ],
+        "verses": [
+          [
+            "We chase the warm evening wind on this warm evening",
+            "The city lights its evening signs before city falls asleep",
+            "You laugh above the rooftops till very morning comes",
+            "We dance down empty streets at edge of summer"
+          ],
+          [
+            "Summer smells of warm pavement to rhythm of our hearts",
+            "We count the stars over the river in evening breeze",
+            "Your gaze finds me in the crowd on this warm evening",
+            "We hold hands through evening rush before city falls asleep"
+          ],
+          [
+            "The night city breathes with neon light till very morning comes",
+            "We sing our favorite songs together at edge of summer",
+            "You draw light on wet asphalt to rhythm of our hearts",
+            "We meet evening at river bridge in evening breeze"
+          ]
+        ],
+        "choruses": [
+          [
+            "We shine brighter than street lights till very morning comes",
+            "My heart beats to drum rhythm at edge of summer",
+            "Music carries us along streets to rhythm of our hearts",
+            "You are my loudest chorus in evening breeze"
+          ],
+          [
+            "We dance for no reason at all on this warm evening",
+            "Summer keeps holding our hands before city falls asleep",
+            "Neon light draws our shadows till very morning comes",
+            "Our voices merge into one chorus at edge of summer"
+          ],
+          [
+            "We rise above sleeping city to rhythm of our hearts",
+            "Rhythm leads us along quay in evening breeze",
+            "Your laugh beats every speaker on this warm evening",
+            "We leave trail of light behind before city falls asleep"
+          ]
+        ],
+        "bridges": [
+          [
+            "Evening city hums quietly to rhythm of our hearts",
+            "We stay silent watching stars in evening breeze"
+          ],
+          [
+            "Warm wind plays with your hair on this warm evening",
+            "Night promises new day before city falls asleep"
+          ]
+        ]
+      }
+    },
+    "rock": {
+      "ru": {
+        "titles": [
+          "Ночное шоссе",
+          "Огненный ритм",
+          "Стальная дорога",
+          "Громкий старт",
+          "Ветер в лицо",
+          "Асфальт и дым",
+          "Последняя миля",
+          "Рёв мотора"
+        ],
+        "verses": [
+          [
+            "Колёса режут тёмный асфальт на этой ночной трассе",
+            "Мы жмём на газ до упора до последней мили",
+            "Гитары ревут над ночной трассой под рёв наших моторов",
+            "Мы рвёмся вперёд без оглядки на предельной скорости"
+          ],
+          [
+            "Пыль летит из-под горячих колёс сквозь ветер и темноту",
+            "Ночь пахнет бензином и дождём пока горит бензин в баке",
+            "Мы держим дорогу в крепких руках на этой ночной трассе",
+            "Мотор поёт на высоких оборотах до последней мили"
+          ],
+          [
+            "Фары вырывают тьму перед нами под рёв наших моторов",
+            "Мы уходим от города в темноту на предельной скорости",
+            "Сердце бьётся в ритме мотора сквозь ветер и темноту",
+            "Дорога зовёт нас всё дальше пока горит бензин в баке"
+          ]
+        ],
+        "choruses": [
+          [
+            "Жми на газ и не отпускай под рёв наших моторов",
+            "Мы рвём ночь на куски на предельной скорости",
+            "Громче моторов только наши гитары сквозь ветер и темноту",
+            "Дорога горит под колёсами пока горит бензин в баке"
+          ],
+          [
+            "Мы не свернём с этого пути на этой ночной трассе",
+            "Ветер бьёт нам прямо в лицо до последней мили",
+            "Сердца стучат как поршни под рёв наших моторов",
+            "Мы летим туда где горизонт на предельной скорости"
+          ],
+          [
+            "Ночь служит нам топливом сквозь ветер и темноту",
+            "Педаль в пол до самого конца пока горит бензин в баке",
+            "Мы оставляем город позади на этой ночной трассе",
+            "Этот ритм ломает тишину до последней мили"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мотор остывает у обочины сквозь ветер и темноту",
+            "Мы молча смотрим на трассу пока горит бензин в баке"
+          ],
+          [
+            "Ночь хранит следы наших колёс на этой ночной трассе",
+            "Утро встретит нас в другом городе до последней мили"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Night Highway",
+          "Fire Rhythm",
+          "Steel Road",
+          "Loud Start",
+          "Wind in Face",
+          "Asphalt and Smoke",
+          "Last Mile",
+          "Engine Roar"
+        ],
+        "verses": [
+          [
+            "Wheels cut dark asphalt on this night highway",
+            "We push pedal to floor to very last mile",
+            "Guitars roar above night highway under roar of engines",
+            "We break forward without looking back at full speed ahead"
+          ],
+          [
+            "Dust flies from hot wheels through wind and darkness",
+            "Night smells of fuel and rain while fuel still burns inside",
+            "We hold road in strong hands on this night highway",
+            "Engine sings at high revs to very last mile"
+          ],
+          [
+            "Headlights cut darkness ahead under roar of engines",
+            "We leave city behind in darkness at full speed ahead",
+            "Heart beats with engine rhythm through wind and darkness",
+            "Road keeps calling us further while fuel still burns inside"
+          ]
+        ],
+        "choruses": [
+          [
+            "Push gas and never let go under roar of engines",
+            "We tear night apart at full speed ahead",
+            "Only guitars beat engine noise through wind and darkness",
+            "Road burns beneath wheels while fuel still burns inside"
+          ],
+          [
+            "We will not leave this path on this night highway",
+            "Wind hits faces straight on to very last mile",
+            "Our hearts pound like pistons under roar of engines",
+            "We fly toward horizon line at full speed ahead"
+          ],
+          [
+            "Night serves as our fuel through wind and darkness",
+            "Pedal to floor till end while fuel still burns inside",
+            "We leave whole city behind on this night highway",
+            "This rhythm breaks silence to very last mile"
+          ]
+        ],
+        "bridges": [
+          [
+            "Engine cools by roadside through wind and darkness",
+            "We silently watch highway while fuel still burns inside"
+          ],
+          [
+            "Night keeps our tire tracks on this night highway",
+            "Morning meets us in another city to very last mile"
+          ]
+        ]
+      }
+    },
+    "hiphop": {
+      "ru": {
+        "titles": [
+          "Городской бит",
+          "Наш район",
+          "Громкий микрофон",
+          "Уличный ритм",
+          "Твой квартал",
+          "Крепкий флоу",
+          "Ночные дворы",
+          "Наш звук"
+        ],
+        "verses": [
+          [
+            "Мы читаем ритм городских улиц этой ночью в нашем районе",
+            "Бас стучит прямо в грудь под тяжёлый городской бит",
+            "Район просыпается от наших голосов пока район не уснёт",
+            "Мы пишем строки на стене подъезда на улицах нашего квартала"
+          ],
+          [
+            "Дым поднимается над ночными дворами в ритме ночных дворов",
+            "Мы держим микрофон крепкой рукой до самого утра",
+            "Улицы помнят наши шаги этой ночью в нашем районе",
+            "Бит ведёт нас через весь квартал под тяжёлый городской бит"
+          ],
+          [
+            "Мы собираем толпу у подъезда пока район не уснёт",
+            "Ночной город слушает наши куплеты на улицах нашего квартала",
+            "Асфальт гремит под нашими шагами в ритме ночных дворов",
+            "Флоу течёт как река по району до самого утра"
+          ]
+        ],
+        "choruses": [
+          [
+            "Дай звук погромче на весь квартал пока район не уснёт",
+            "Мы качаем район с первой строки на улицах нашего квартала",
+            "Микрофон горит в наших руках в ритме ночных дворов",
+            "Этот бит бьёт прямо в сердце до самого утра"
+          ],
+          [
+            "Мы поднимаем руки к ночному небу этой ночью в нашем районе",
+            "Голоса района звучат одним хором под тяжёлый городской бит",
+            "Мы не понижаем громкость ни на миг пока район не уснёт",
+            "Улицы отвечают нам эхом басов на улицах нашего квартала"
+          ],
+          [
+            "Наш флоу сильнее городского шума в ритме ночных дворов",
+            "Мы забираем эту ночь себе до самого утра",
+            "Ритм держит весь квартал в руках этой ночью в нашем районе",
+            "Звук летит над крышами домов под тяжёлый городской бит"
+          ]
+        ],
+        "bridges": [
+          [
+            "Бит затихает между домами в ритме ночных дворов",
+            "Мы сидим у подъезда молча до самого утра"
+          ],
+          [
+            "Район дышит после шумной ночи этой ночью в нашем районе",
+            "Утро принесёт новые строки под тяжёлый городской бит"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "City Beat",
+          "Our Block",
+          "Loud Mic",
+          "Street Rhythm",
+          "Your Block",
+          "Strong Flow",
+          "Night Yards",
+          "Our Sound"
+        ],
+        "verses": [
+          [
+            "We ride rhythm of city streets tonight in our own block",
+            "Bass hits straight into chest under heavy city beat",
+            "Block wakes up to our voices before block falls asleep",
+            "We write lines on entrance wall on streets of our neighborhood"
+          ],
+          [
+            "Smoke rises above night yards to rhythm of night yards",
+            "We grip microphone tight till very morning comes",
+            "Streets remember our footsteps tonight in our own block",
+            "Beat leads us through whole block under heavy city beat"
+          ],
+          [
+            "We gather crowd by entrance before block falls asleep",
+            "Night city listens to our verses on streets of our neighborhood",
+            "Asphalt echoes under our steps to rhythm of night yards",
+            "Flow runs like river through block till very morning comes"
+          ]
+        ],
+        "choruses": [
+          [
+            "Turn sound up for whole block before block falls asleep",
+            "We shake block from first line on streets of our neighborhood",
+            "Microphone burns in our hands to rhythm of night yards",
+            "This beat hits straight into heart till very morning comes"
+          ],
+          [
+            "We raise hands to night sky tonight in our own block",
+            "Block voices sound as one choir under heavy city beat",
+            "We never turn volume down before block falls asleep",
+            "Streets answer us with bass echo on streets of our neighborhood"
+          ],
+          [
+            "Our flow beats city noise to rhythm of night yards",
+            "We take this night for ourselves till very morning comes",
+            "Rhythm holds whole block together tonight in our own block",
+            "Sound flies above rooftops under heavy city beat"
+          ]
+        ],
+        "bridges": [
+          [
+            "Beat fades between buildings to rhythm of night yards",
+            "We sit quietly by entrance till very morning comes"
+          ],
+          [
+            "Block breathes after loud night tonight in our own block",
+            "Morning brings us new lines under heavy city beat"
+          ]
+        ]
+      }
+    },
+    "synthwave": {
+      "ru": {
+        "titles": [
+          "Неоновый горизонт",
+          "Ночной сигнал",
+          "Хром и свет",
+          "Лунный импульс",
+          "Городской импульс",
+          "Ретро-сигнал",
+          "Световой след",
+          "Полночный спектр"
+        ],
+        "verses": [
+          [
+            "Мы мчимся по неоновой набережной в неоновом зареве ночи",
+            "Город мерцает розовым светом под розовый пульс огней",
+            "Мы ловим лунный сигнал в эфире пока город светится целиком",
+            "Хром отражает уличные огни на волне лунного сигнала"
+          ],
+          [
+            "Мы едем мимо закрытых витрин сквозь хром и уличный свет",
+            "Ночной импульс ведёт нас вперёд до самого края горизонта",
+            "Мы считаем мигающие вывески в неоновом зареве ночи",
+            "Свет фар тянется длинной лентой под розовый пульс огней"
+          ],
+          [
+            "Мы оставляем неоновый след пока город светится целиком",
+            "Радио шипит между станциями на волне лунного сигнала",
+            "Мы поворачиваем к ночному порту сквозь хром и уличный свет",
+            "Город пульсирует в такт огням до самого края горизонта"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы светимся в неоновой ночи пока город светится целиком",
+            "Сердце бьётся как синтезатор на волне лунного сигнала",
+            "Мы летим на волне сигнала сквозь хром и уличный свет",
+            "Город горит розовым светом до самого края горизонта"
+          ],
+          [
+            "Мы не гасим этот импульс в неоновом зареве ночи",
+            "Ночные огни ведут наш путь под розовый пульс огней",
+            "Мы растворяемся в свете улиц пока город светится целиком",
+            "Сигнал держит нас вместе на волне лунного сигнала"
+          ],
+          [
+            "Мы едем к лунному горизонту сквозь хром и уличный свет",
+            "Неон рисует наши силуэты до самого края горизонта",
+            "Мы слышим пульс ночного города в неоновом зареве ночи",
+            "Этот свет не отпускает нас под розовый пульс огней"
+          ]
+        ],
+        "bridges": [
+          [
+            "Сигнал слабеет к полуночи сквозь хром и уличный свет",
+            "Мы замедляемся у ночного порта до самого края горизонта"
+          ],
+          [
+            "Неон гаснет за старыми зданиями в неоновом зареве ночи",
+            "Утро сменит ночь цифровым светом под розовый пульс огней"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Neon Horizon",
+          "Night Signal",
+          "Chrome and Light",
+          "Lunar Pulse",
+          "City Impulse",
+          "Retro Signal",
+          "Light Trail",
+          "Midnight Spectrum"
+        ],
+        "verses": [
+          [
+            "We race along neon embankment in neon glow of night",
+            "City flickers with pink light to pink pulse of signs",
+            "We catch lunar signal on air while whole city shines bright",
+            "Chrome reflects street lights back on wave of lunar signal"
+          ],
+          [
+            "We pass closed storefronts at night through chrome and street light",
+            "Night impulse leads us forward till very edge of horizon",
+            "We count blinking signs overhead in neon glow of night",
+            "Headlights stretch in long ribbon to pink pulse of signs"
+          ],
+          [
+            "We leave bright neon trail while whole city shines bright",
+            "Radio hisses between stations on wave of lunar signal",
+            "We turn toward night harbor through chrome and street light",
+            "City pulses to rhythm of lights till very edge of horizon"
+          ]
+        ],
+        "choruses": [
+          [
+            "We glow in neon night while whole city shines bright",
+            "Heart beats like synthesizer on wave of lunar signal",
+            "We fly on signal wave through chrome and street light",
+            "City burns with pink light till very edge of horizon"
+          ],
+          [
+            "We never switch off impulse in neon glow of night",
+            "Night lights guide our road to pink pulse of signs",
+            "We dissolve in street light while whole city shines bright",
+            "Signal keeps us together always on wave of lunar signal"
+          ],
+          [
+            "We drive toward lunar horizon through chrome and street light",
+            "Neon draws our dark silhouettes till very edge of horizon",
+            "We hear pulse of night city in neon glow of night",
+            "This light never lets us go to pink pulse of signs"
+          ]
+        ],
+        "bridges": [
+          [
+            "Signal weakens near midnight through chrome and street light",
+            "We slow down by night harbor till very edge of horizon"
+          ],
+          [
+            "Neon fades behind old buildings in neon glow of night",
+            "Morning replaces night with digital light to pink pulse of signs"
+          ]
+        ]
+      }
+    },
+    "lofi": {
+      "ru": {
+        "titles": [
+          "Домашняя тишина",
+          "Тёплая комната",
+          "Старая плёнка",
+          "Вечерний чай",
+          "Тихий двор",
+          "Мягкий свет",
+          "Медленное утро",
+          "Бумажный город"
+        ],
+        "verses": [
+          [
+            "Мы сидим у окна с тёплым чаем в тёплой вечерней комнате",
+            "Старый магнитофон играет тихо пока дождь стучит за окном",
+            "Мы листаем страницы возле лампы под шорох старой плёнки",
+            "Дождь стучит по вечернему окну возле тёплого света лампы"
+          ],
+          [
+            "Город замирает за стеклом комнаты в медленном домашнем вечере",
+            "Мы считаем капли на подоконнике до самого тихого утра",
+            "Тёплая лампа держит вечер дома в тёплой вечерней комнате",
+            "Мы пишем заметки в старой тетради пока дождь стучит за окном"
+          ],
+          [
+            "Плёнка шуршит между тихими песнями под шорох старой плёнки",
+            "Мы слушаем город из тёплой комнаты возле тёплого света лампы",
+            "Вечер пахнет чаем и бумагой в медленном домашнем вечере",
+            "Мы складываем день в ровную стопку до самого тихого утра"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы остаёмся в тёплой тишине под шорох старой плёнки",
+            "Эта комната держит нас дома возле тёплого света лампы",
+            "Тихо играет старая плёнка в медленном домашнем вечере",
+            "Вечер не требует никуда спешить до самого тихого утра"
+          ],
+          [
+            "Мы делим чай и тишину вдвоём в тёплой вечерней комнате",
+            "Лампа светит мягким кругом пока дождь стучит за окном",
+            "Время замедляется возле окна под шорох старой плёнки",
+            "Дом хранит самые простые дни возле тёплого света лампы"
+          ],
+          [
+            "Мы дышим ровнее у тёплой лампы в медленном домашнем вечере",
+            "Дождь становится частью вечера до самого тихого утра",
+            "Страницы листаются сами собой в тёплой вечерней комнате",
+            "Эта тишина пахнет домом пока дождь стучит за окном"
+          ]
+        ],
+        "bridges": [
+          [
+            "Чай остывает на подоконнике в медленном домашнем вечере",
+            "Мы молча смотрим на дождь до самого тихого утра"
+          ],
+          [
+            "Плёнка заканчивается тихим шорохом в тёплой вечерней комнате",
+            "Утро придёт без лишнего шума пока дождь стучит за окном"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Home Quiet",
+          "Warm Room",
+          "Old Tape",
+          "Evening Tea",
+          "Quiet Yard",
+          "Soft Light",
+          "Slow Morning",
+          "Paper City"
+        ],
+        "verses": [
+          [
+            "We sit by window with warm tea in warm evening room",
+            "Old recorder plays very quietly while rain taps outside window",
+            "We turn pages near lamp light to rustle of old tape",
+            "Rain taps evening window glass near warm circle of lamp"
+          ],
+          [
+            "City freezes beyond room glass in slow evening at home",
+            "We count drops on windowsill till very quiet morning",
+            "Warm lamp holds evening inside in warm evening room",
+            "We write notes in old notebook while rain taps outside window"
+          ],
+          [
+            "Tape rustles between quiet songs to rustle of old tape",
+            "We listen city from warm room near warm circle of lamp",
+            "Evening smells of tea and paper in slow evening at home",
+            "We fold day into neat stack till very quiet morning"
+          ]
+        ],
+        "choruses": [
+          [
+            "We stay in warm quiet room to rustle of old tape",
+            "This room keeps us safe home near warm circle of lamp",
+            "Old tape plays soft and slow in slow evening at home",
+            "Evening asks us never to rush till very quiet morning"
+          ],
+          [
+            "We share tea and quiet together in warm evening room",
+            "Lamp shines in soft warm circle while rain taps outside window",
+            "Time slows down beside window to rustle of old tape",
+            "Home keeps simplest days safe near warm circle of lamp"
+          ],
+          [
+            "We breathe calmer near lamp light in slow evening at home",
+            "Rain becomes part of evening till very quiet morning",
+            "Pages turn almost by themselves in warm evening room",
+            "This quiet smells like home while rain taps outside window"
+          ]
+        ],
+        "bridges": [
+          [
+            "Tea cools down on windowsill in slow evening at home",
+            "We silently watch evening rain till very quiet morning"
+          ],
+          [
+            "Tape ends with soft rustle in warm evening room",
+            "Morning arrives without loud noise while rain taps outside window"
+          ]
+        ]
+      }
+    },
+    "house": {
+      "ru": {
+        "titles": [
+          "Ночной клуб",
+          "Танцпол открыт",
+          "Басовая линия",
+          "Свет стробоскопов",
+          "Пульс зала",
+          "Диджей сет",
+          "Танец до утра",
+          "Громкий зал"
+        ],
+        "verses": [
+          [
+            "Мы входим в зал под басовую линию на этом ночном танцполе",
+            "Диджей поднимает руки к верху пока зал держит ровный бит",
+            "Танцпол заполняют первые гости под громкий сет диджея",
+            "Стробоскопы режут темноту зала до закрытия клуба утром"
+          ],
+          [
+            "Мы ловим пульс ночного клуба в пульсе ночного зала",
+            "Бас идёт ровной линией через зал пока свет не начнёт гаснуть",
+            "Мы танцуем между вспышками света на этом ночном танцполе",
+            "Толпа движется в одном темпе пока зал держит ровный бит"
+          ],
+          [
+            "Мы поднимаем руки за диджеем под громкий сет диджея",
+            "Зал гудит от громкой музыки до закрытия клуба утром",
+            "Мы считаем удары ночного бита в пульсе ночного зала",
+            "Свет скользит по лицам танцующих пока свет не начнёт гаснуть"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы держим танцпол всю ночь под громкий сет диджея",
+            "Бас ведёт нас по залу до закрытия клуба утром",
+            "Руки вверх под этот бит в пульсе ночного зала",
+            "Зал пульсирует одним сердцем пока свет не начнёт гаснуть"
+          ],
+          [
+            "Мы танцуем до самого утра на этом ночном танцполе",
+            "Диджей держит ритм без паузы пока зал держит ровный бит",
+            "Свет вспыхивает над танцполом под громкий сет диджея",
+            "Мы сливаемся с толпой в танце до закрытия клуба утром"
+          ],
+          [
+            "Эта линия не отпускает зал в пульсе ночного зала",
+            "Мы прыгаем в ровном такте пока свет не начнёт гаснуть",
+            "Музыка заполняет весь клуб на этом ночном танцполе",
+            "Ночь заканчивается на танцполе пока зал держит ровный бит"
+          ]
+        ],
+        "bridges": [
+          [
+            "Бит затихает в конце сета в пульсе ночного зала",
+            "Мы выходим в прохладную ночь пока свет не начнёт гаснуть"
+          ],
+          [
+            "Зал ещё гудит в наших ушах на этом ночном танцполе",
+            "Утро гасит клубные огни пока зал держит ровный бит"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Night Club",
+          "Dancefloor Open",
+          "Bass Line",
+          "Strobe Light",
+          "Hall Pulse",
+          "DJ Set",
+          "Dance Till Morning",
+          "Loud Hall"
+        ],
+        "verses": [
+          [
+            "We enter hall to bass line on this night dancefloor",
+            "Dj raises hands toward ceiling while hall keeps steady beat",
+            "Guests fill dancefloor slowly under loud set of dj",
+            "Strobes cut darkness of hall till club closes in morning"
+          ],
+          [
+            "We catch pulse of night club to pulse of night hall",
+            "Bass runs straight through hall before lights begin to fade",
+            "We dance between flashes of light on this night dancefloor",
+            "Crowd moves in single tempo while hall keeps steady beat"
+          ],
+          [
+            "We raise hands after dj under loud set of dj",
+            "Hall hums from loud music till club closes in morning",
+            "We count beats of night rhythm to pulse of night hall",
+            "Light slides over dancing faces before lights begin to fade"
+          ]
+        ],
+        "choruses": [
+          [
+            "We own dancefloor all night long under loud set of dj",
+            "Bass line leads us through hall till club closes in morning",
+            "Hands up to this beat to pulse of night hall",
+            "Hall pulses with single heart before lights begin to fade"
+          ],
+          [
+            "We dance till morning comes on this night dancefloor",
+            "Dj holds rhythm without pause while hall keeps steady beat",
+            "Light flashes above dancefloor under loud set of dj",
+            "We merge with crowd in dance till club closes in morning"
+          ],
+          [
+            "This line never releases hall to pulse of night hall",
+            "We jump in steady tempo together before lights begin to fade",
+            "Music fills whole hall tonight on this night dancefloor",
+            "Night ends right on dancefloor while hall keeps steady beat"
+          ]
+        ],
+        "bridges": [
+          [
+            "Beat fades at end of set to pulse of night hall",
+            "We step out into cool night before lights begin to fade"
+          ],
+          [
+            "Hall still hums inside ears on this night dancefloor",
+            "Morning turns off club lights while hall keeps steady beat"
+          ]
+        ]
+      }
+    },
+    "dnb": {
+      "ru": {
+        "titles": [
+          "Скоростной бег",
+          "Быстрый бит",
+          "Ночной спринт",
+          "Ритм ускорения",
+          "Пульс на максимуме",
+          "Городской спринт",
+          "Энергия движения",
+          "Максимальный темп"
+        ],
+        "verses": [
+          [
+            "Мы ускоряемся с первых ударов на максимальной скорости",
+            "Быстрый бит гонит нас вперёд пока быстрый бит не стихнет",
+            "Мы бежим по ночным улицам сквозь ночные улицы города",
+            "Сердце бьётся на максимальной скорости в ритме бешеного пульса"
+          ],
+          [
+            "Мы держим темп без единой паузы до самого финиша ночи",
+            "Ноги отбивают ритм асфальту на предельном темпе движения",
+            "Мы обгоняем тень ночного города на максимальной скорости",
+            "Быстрый бас несёт нас по кварталам пока быстрый бит не стихнет"
+          ],
+          [
+            "Мы несёмся сквозь вечерние улицы сквозь ночные улицы города",
+            "Пульс растёт с каждым тактом в ритме бешеного пульса",
+            "Мы ловим дыхание на бегу до самого финиша ночи",
+            "Город сливается в одну скорость на предельном темпе движения"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы держим максимальный темп сквозь ночные улицы города",
+            "Этот бит не даёт остановиться в ритме бешеного пульса",
+            "Мы спринтуем сквозь ночной город до самого финиша ночи",
+            "Сердце колотится в ритме баса на предельном темпе движения"
+          ],
+          [
+            "Мы ускоряемся до предела на максимальной скорости",
+            "Ноги сами держат быстрый ритм пока быстрый бит не стихнет",
+            "Мы рвёмся вперёд без остановки сквозь ночные улицы города",
+            "Скорость становится нашим пульсом в ритме бешеного пульса"
+          ],
+          [
+            "Мы не сбавляем темп ни на шаг до самого финиша ночи",
+            "Ночь пролетает мимо на скорости на предельном темпе движения",
+            "Мы бежим пока не кончится бит на максимальной скорости",
+            "Энергия ведёт нас до финиша пока быстрый бит не стихнет"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замедляемся у ночного моста до самого финиша ночи",
+            "Дыхание возвращается в ровный ритм на предельном темпе движения"
+          ],
+          [
+            "Быстрый бит уходит в темноту на максимальной скорости",
+            "Утро встретит нас на старте пока быстрый бит не стихнет"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Speed Run",
+          "Fast Beat",
+          "Night Sprint",
+          "Accel Rhythm",
+          "Max Pulse",
+          "City Sprint",
+          "Motion Energy",
+          "Full Tempo"
+        ],
+        "verses": [
+          [
+            "We accelerate from first beats at maximum speed tonight",
+            "Fast beat pushes us forward till fast beat finally stops",
+            "We run through night streets fast through night streets of city",
+            "Heart beats at maximum speed now to rhythm of racing pulse"
+          ],
+          [
+            "We keep tempo without any pause till very finish of night",
+            "Feet drum rhythm on asphalt at limit of moving speed",
+            "We overtake shadow of night city at maximum speed tonight",
+            "Fast bass carries us through blocks till fast beat finally stops"
+          ],
+          [
+            "We race through evening streets through night streets of city",
+            "Pulse grows with every bar now to rhythm of racing pulse",
+            "We catch breath while running fast till very finish of night",
+            "City merges into single speed at limit of moving speed"
+          ]
+        ],
+        "choruses": [
+          [
+            "We hold maximum tempo tonight through night streets of city",
+            "This beat never lets us stop to rhythm of racing pulse",
+            "We sprint through night city streets till very finish of night",
+            "Heart pounds to rhythm of bass at limit of moving speed"
+          ],
+          [
+            "We accelerate right to limit at maximum speed tonight",
+            "Legs keep fast rhythm by themselves till fast beat finally stops",
+            "We break forward without stopping through night streets of city",
+            "Speed becomes our own pulse now to rhythm of racing pulse"
+          ],
+          [
+            "We never slow tempo for step till very finish of night",
+            "Night flies past at high speed at limit of moving speed",
+            "We run till beat finally ends at maximum speed tonight",
+            "Energy leads us straight to finish till fast beat finally stops"
+          ]
+        ],
+        "bridges": [
+          [
+            "We slow down by night bridge till very finish of night",
+            "Breath returns to even rhythm at limit of moving speed"
+          ],
+          [
+            "Fast beat fades into darkness at maximum speed tonight",
+            "Morning meets us at start line till fast beat finally stops"
+          ]
+        ]
+      }
+    },
+    "jazz": {
+      "ru": {
+        "titles": [
+          "Вечерний джаз",
+          "Ночной клуб джаза",
+          "Саксофон вечером",
+          "Тёплый свинг",
+          "Старый рояль",
+          "Дымный зал",
+          "Медленный блюз",
+          "Городской джаз"
+        ],
+        "verses": [
+          [
+            "Мы слушаем саксофон в ночном зале в этом медленном джазовом зале",
+            "Рояль ведёт тихий вечерний разговор под тихий вечерний саксофон",
+            "Мы сидим за столиком у сцены пока рояль держит разговор",
+            "Контрабас держит ровный мягкий ритм в тёплом свете небольшого зала"
+          ],
+          [
+            "Мы пьём тёплый напиток в полутьме до последнего аккорда ночи",
+            "Саксофон тянет длинную вечернюю ноту в ритме спокойного свинга",
+            "Мы качаемся в такт тихому свингу в этом медленном джазовом зале",
+            "Зал слушает каждый аккорд рояля под тихий вечерний саксофон"
+          ],
+          [
+            "Мы говорим шёпотом под музыку пока рояль держит разговор",
+            "Вечерний джаз заполняет комнату в тёплом свете небольшого зала",
+            "Мы считаем тихие паузы между нотами до последнего аккорда ночи",
+            "Свет лампы падает на клавиши рояля в ритме спокойного свинга"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы остаёмся в этом тёплом зале пока рояль держит разговор",
+            "Саксофон рисует ночь звуком в тёплом свете небольшого зала",
+            "Рояль отвечает мягким аккордом до последнего аккорда ночи",
+            "Мы держим вечер в ладонях в ритме спокойного свинга"
+          ],
+          [
+            "Этот свинг ведёт нас не спеша в этом медленном джазовом зале",
+            "Контрабас стучит ровно и тихо под тихий вечерний саксофон",
+            "Мы растворяемся в вечернем звуке пока рояль держит разговор",
+            "Зал дышит вместе с музыкантами в тёплом свете небольшого зала"
+          ],
+          [
+            "Ночь становится мягче от этой музыки до последнего аккорда ночи",
+            "Мы слушаем последний аккорд вечера в ритме спокойного свинга",
+            "Тёплый свет держит наши столики в этом медленном джазовом зале",
+            "Джаз остаётся с нами до полуночи под тихий вечерний саксофон"
+          ]
+        ],
+        "bridges": [
+          [
+            "Саксофон умолкает у края сцены до последнего аккорда ночи",
+            "Мы молча допиваем вечер в ритме спокойного свинга"
+          ],
+          [
+            "Рояль закрывает последнюю ноту в этом медленном джазовом зале",
+            "Ночь уносит нас домой тихо под тихий вечерний саксофон"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Evening Jazz",
+          "Jazz Night Club",
+          "Saxophone Evening",
+          "Warm Swing",
+          "Old Piano",
+          "Smoky Hall",
+          "Slow Blues",
+          "City Jazz"
+        ],
+        "verses": [
+          [
+            "We listen saxophone in night hall in this slow jazz hall",
+            "Piano leads quiet evening talk under quiet evening saxophone",
+            "We sit by small table near stage while piano keeps soft conversation",
+            "Double bass keeps soft steady rhythm in warm light of small hall"
+          ],
+          [
+            "We drink warm drink in half light till very last chord of night",
+            "Saxophone stretches long evening note to rhythm of calm swing",
+            "We sway softly to quiet swing in this slow jazz hall",
+            "Hall hears every chord of piano under quiet evening saxophone"
+          ],
+          [
+            "We speak in whispers under music while piano keeps soft conversation",
+            "Evening jazz fills whole room now in warm light of small hall",
+            "We count quiet pauses between notes till very last chord of night",
+            "Lamp light falls on piano keys to rhythm of calm swing"
+          ]
+        ],
+        "choruses": [
+          [
+            "We stay in this warm hall tonight while piano keeps soft conversation",
+            "Saxophone draws night with sound in warm light of small hall",
+            "Piano answers with soft chord now till very last chord of night",
+            "We hold evening inside our palms to rhythm of calm swing"
+          ],
+          [
+            "This swing leads us without hurry in this slow jazz hall",
+            "Double bass beats quiet and steady under quiet evening saxophone",
+            "We dissolve into evening sound now while piano keeps soft conversation",
+            "Hall breathes together with musicians in warm light of small hall"
+          ],
+          [
+            "Night grows softer from this music till very last chord of night",
+            "We hear last chord of evening to rhythm of calm swing",
+            "Warm light keeps our tables safe in this slow jazz hall",
+            "Jazz stays with us till midnight under quiet evening saxophone"
+          ]
+        ],
+        "bridges": [
+          [
+            "Saxophone falls silent near stage till very last chord of night",
+            "We quietly finish evening drinks to rhythm of calm swing"
+          ],
+          [
+            "Piano closes final note slowly in this slow jazz hall",
+            "Night carries us quietly home under quiet evening saxophone"
+          ]
+        ]
+      }
+    },
+    "indiefolk": {
+      "ru": {
+        "titles": [
+          "Деревенская дорога",
+          "Полевой ветер",
+          "Тихая река",
+          "Домашний вечер",
+          "Луговой рассвет",
+          "Старый мост",
+          "Дорожная гитара",
+          "Лесная тропа"
+        ],
+        "verses": [
+          [
+            "Мы идём по полевой дороге днём по этой тихой деревенской дороге",
+            "Ветер качает высокую траву вокруг вдоль реки и высоких трав",
+            "Мы садимся у тихой реки на берегу под акустическую дорожную гитару",
+            "Гитара звучит возле старого моста пока ветер качает луга"
+          ],
+          [
+            "Мы поём тихо возле вечернего костра до самого дома за поворотом",
+            "Утренний свет ложится на луга в утреннем свете над полями",
+            "Мы идём по лесной тропе вдвоём по этой тихой деревенской дороге",
+            "Река несёт листья по течению вдоль реки и высоких трав"
+          ],
+          [
+            "Мы собираем сухие травы у дороги под акустическую дорожную гитару",
+            "Старая дорога ведёт нас к дому пока ветер качает луга",
+            "Мы слушаем птиц над полями до самого дома за поворотом",
+            "Вечер опускается на тихие луга в утреннем свете над полями"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы идём домой по полевой дороге под акустическую дорожную гитару",
+            "Эта река хранит наши голоса пока ветер качает луга",
+            "Гитара держит тихий вечерний хор до самого дома за поворотом",
+            "Ветер несёт наши песни по лугам в утреннем свете над полями"
+          ],
+          [
+            "Мы поём и идём к старому мосту по этой тихой деревенской дороге",
+            "Лесная тропа заканчивается домом вдоль реки и высоких трав",
+            "Утренний свет встречает нас на лугу под акустическую дорожную гитару",
+            "Мы храним эту дорогу в памяти пока ветер качает луга"
+          ],
+          [
+            "Река поёт вместе с нашей гитарой до самого дома за поворотом",
+            "Каждый шаг ведёт нас ближе к дому в утреннем свете над полями",
+            "Тихие поля слушают наши песни по этой тихой деревенской дороге",
+            "Наша песня остаётся на этой дороге вдоль реки и высоких трав"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замолкаем у старого моста до самого дома за поворотом",
+            "Река уносит наши последние ноты в утреннем свете над полями"
+          ],
+          [
+            "Ветер стихает над полями вечером по этой тихой деревенской дороге",
+            "Дом ждёт нас за поворотом дороги вдоль реки и высоких трав"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Country Road",
+          "Field Wind",
+          "Quiet River",
+          "Home Evening",
+          "Meadow Dawn",
+          "Old Bridge",
+          "Road Guitar",
+          "Forest Trail"
+        ],
+        "verses": [
+          [
+            "We walk along field road by day along this quiet country road",
+            "Wind rocks tall grass around us beside river and tall grass",
+            "We sit by quiet river bank under acoustic road guitar sound",
+            "Guitar sounds near old bridge while wind rocks wide meadows"
+          ],
+          [
+            "We sing quietly by evening fire till home beyond road bend",
+            "Morning light covers wide meadows in morning light above fields",
+            "We walk forest trail together alone along this quiet country road",
+            "River carries leaves with its flow beside river and tall grass"
+          ],
+          [
+            "We gather dry herbs by roadside under acoustic road guitar sound",
+            "Old road leads us slowly home while wind rocks wide meadows",
+            "We listen birds above fields now till home beyond road bend",
+            "Evening falls on quiet meadows in morning light above fields"
+          ]
+        ],
+        "choruses": [
+          [
+            "We walk home along field road under acoustic road guitar sound",
+            "This river keeps our quiet voices while wind rocks wide meadows",
+            "Guitar holds soft evening choir till home beyond road bend",
+            "Wind carries our songs over meadows in morning light above fields"
+          ],
+          [
+            "We sing walking toward old bridge along this quiet country road",
+            "Forest trail ends right at home beside river and tall grass",
+            "Morning light meets us on meadow under acoustic road guitar sound",
+            "We keep this road inside memory while wind rocks wide meadows"
+          ],
+          [
+            "River sings together with our guitar till home beyond road bend",
+            "Every step brings us closer home in morning light above fields",
+            "Quiet fields listen to our songs along this quiet country road",
+            "Our song stays on this road forever beside river and tall grass"
+          ]
+        ],
+        "bridges": [
+          [
+            "We fall silent near old bridge till home beyond road bend",
+            "River carries our last notes away in morning light above fields"
+          ],
+          [
+            "Wind calms down above evening fields along this quiet country road",
+            "Home waits beyond bend of road beside river and tall grass"
+          ]
+        ]
+      }
+    },
+    "ambient": {
+      "ru": {
+        "titles": [
+          "Тихий воздух",
+          "Ночной океан",
+          "Мягкая глубина",
+          "Воздушный берег",
+          "Спокойное небо",
+          "Тёплый туман",
+          "Медленный прилив",
+          "Тихое пространство"
+        ],
+        "verses": [
+          [
+            "Мы плывём в тёплом тихом воздухе в этом тихом воздушном пространстве",
+            "Ночь дышит медленным океаном над спокойной ночной глубиной",
+            "Мы скользим над мягкой глубиной под медленный шорох прилива",
+            "Туман закрывает дальний берег в тёплом утреннем тумане"
+          ],
+          [
+            "Мы слушаем медленный прилив воды до края спокойного океана",
+            "Небо остаётся спокойным над нами в мягкой глубине ночного неба",
+            "Мы парим в тёплом тумане утра в этом тихом воздушном пространстве",
+            "Волна качает нас без единого звука над спокойной ночной глубиной"
+          ],
+          [
+            "Мы растворяемся в тихом пространстве под медленный шорох прилива",
+            "Воздух становится мягким и тёплым в тёплом утреннем тумане",
+            "Мы держимся за спокойную глубину до края спокойного океана",
+            "Океан блестит под утренним светом в мягкой глубине ночного неба"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы остаёмся в тихом пространстве под медленный шорох прилива",
+            "Этот воздух держит нас легко в тёплом утреннем тумане",
+            "Медленный прилив несёт нас дальше до края спокойного океана",
+            "Мы плывём над спокойной глубиной в мягкой глубине ночного неба"
+          ],
+          [
+            "Океан обнимает нас тёплой волной в этом тихом воздушном пространстве",
+            "Туман смягчает все вечерние звуки над спокойной ночной глубиной",
+            "Мы дышим ровно в открытом небе под медленный шорох прилива",
+            "Ночь становится нашим мягким берегом в тёплом утреннем тумане"
+          ],
+          [
+            "Мы скользим без шума и спешки до края спокойного океана",
+            "Пространство держит нас в тишине в мягкой глубине ночного неба",
+            "Эта волна никогда не отпускает нас в этом тихом воздушном пространстве",
+            "Мы уходим в тёплую глубину ночи над спокойной ночной глубиной"
+          ]
+        ],
+        "bridges": [
+          [
+            "Туман сгущается над океаном до края спокойного океана",
+            "Мы замолкаем под медленным приливом в мягкой глубине ночного неба"
+          ],
+          [
+            "Небо темнеет над тихим берегом в этом тихом воздушном пространстве",
+            "Утро придёт мягким светом над спокойной ночной глубиной"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Quiet Air",
+          "Night Ocean",
+          "Soft Depth",
+          "Airy Shore",
+          "Calm Sky",
+          "Warm Fog",
+          "Slow Tide",
+          "Quiet Space"
+        ],
+        "verses": [
+          [
+            "We float in warm silent air in this quiet airy space",
+            "Night breathes slow wide ocean above calm depth of night",
+            "We glide above soft deep water to slow rustle of tide",
+            "Fog covers distant night shore in warm fog of morning"
+          ],
+          [
+            "We listen slow tide of water now till edge of calm ocean",
+            "Sky stays calm right above us in soft depth of night sky",
+            "We hover in warm morning fog in this quiet airy space",
+            "Wave rocks us without any sound above calm depth of night"
+          ],
+          [
+            "We dissolve in quiet open space to slow rustle of tide",
+            "Air turns soft and warm now in warm fog of morning",
+            "We hold calm deep water close till edge of calm ocean",
+            "Ocean shines under morning light in soft depth of night sky"
+          ]
+        ],
+        "choruses": [
+          [
+            "We stay in quiet open space to slow rustle of tide",
+            "This air holds us very lightly in warm fog of morning",
+            "Slow tide carries us much further till edge of calm ocean",
+            "We float above calm deep water in soft depth of night sky"
+          ],
+          [
+            "Ocean embraces us with warm wave in this quiet airy space",
+            "Fog softens every evening sound above calm depth of night",
+            "We breathe steady under open sky to slow rustle of tide",
+            "Night becomes our soft warm shore in warm fog of morning"
+          ],
+          [
+            "We glide without noise or hurry till edge of calm ocean",
+            "Space keeps us inside deep silence in soft depth of night sky",
+            "This wave never releases us now in this quiet airy space",
+            "We drift into warm depth of night above calm depth of night"
+          ]
+        ],
+        "bridges": [
+          [
+            "Fog thickens above night ocean till edge of calm ocean",
+            "We fall silent under slow tide in soft depth of night sky"
+          ],
+          [
+            "Sky darkens above quiet shore in this quiet airy space",
+            "Morning arrives with soft light above calm depth of night"
+          ]
+        ]
+      }
+    },
+    "orchestral": {
+      "ru": {
+        "titles": [
+          "Симфонический вечер",
+          "Большой оркестр",
+          "Струнный зал",
+          "Торжественный вечер",
+          "Вечерняя симфония",
+          "Зал и свет",
+          "Музыкальный вечер",
+          "Большой финал"
+        ],
+        "verses": [
+          [
+            "Мы садимся в большом концертном зале в этом большом концертном зале",
+            "Дирижёр поднимает палочку над оркестром под торжественный вечерний оркестр",
+            "Струнные начинают тихий вечерний мотив пока дирижёр ведёт симфонию",
+            "Мы слушаем торжественное вступление зала в свете большого зала"
+          ],
+          [
+            "Большой зал наполняется мягким светом до торжественного финального аккорда",
+            "Скрипки ведут медленную вечернюю тему в глубине вечерней симфонии",
+            "Мы держим программу в тёплых руках в этом большом концертном зале",
+            "Духовые вступают после тихих струнных под торжественный вечерний оркестр"
+          ],
+          [
+            "Зал замирает перед главным мотивом пока дирижёр ведёт симфонию",
+            "Мы слышим глубину большого оркестра в свете большого зала",
+            "Вечерняя симфония растёт в зале до торжественного финального аккорда",
+            "Мы смотрим на дирижёра и зал в глубине вечерней симфонии"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы остаёмся в большом концертном зале пока дирижёр ведёт симфонию",
+            "Оркестр ведёт нас к главному финалу в свете большого зала",
+            "Струнные несут торжественную тему вечера до торжественного финального аккорда",
+            "Зал дышит вместе с большой музыкой в глубине вечерней симфонии"
+          ],
+          [
+            "Дирижёр держит весь оркестр в руках в этом большом концертном зале",
+            "Скрипки взлетают над вечерним залом под торжественный вечерний оркестр",
+            "Мы слушаем мощный финальный аккорд пока дирижёр ведёт симфонию",
+            "Симфония заполняет каждый ряд зала в свете большого зала"
+          ],
+          [
+            "Свет софитов падает на музыкантов до торжественного финального аккорда",
+            "Мы аплодируем после большого финала в глубине вечерней симфонии",
+            "Эта музыка остаётся в нашем зале в этом большом концертном зале",
+            "Вечер завершается торжественным оркестром под торжественный вечерний оркестр"
+          ]
+        ],
+        "bridges": [
+          [
+            "Дирижёр опускает палочку после финала до торжественного финального аккорда",
+            "Мы тихо выходим из большого зала в глубине вечерней симфонии"
+          ],
+          [
+            "Струнные замолкают в вечерней тишине в этом большом концертном зале",
+            "Зал хранит последний аккорд ночи под торжественный вечерний оркестр"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Symphony Evening",
+          "Big Orchestra",
+          "String Hall",
+          "Solemn Evening",
+          "Evening Symphony",
+          "Hall and Light",
+          "Musical Evening",
+          "Grand Finale"
+        ],
+        "verses": [
+          [
+            "We sit in big concert hall tonight in this big concert hall",
+            "Conductor raises baton above orchestra under solemn evening orchestra",
+            "Strings begin quiet evening motif while conductor leads symphony tonight",
+            "We hear solemn opening of evening in light of big hall"
+          ],
+          [
+            "Big hall fills with soft light now till solemn final chord rings",
+            "Violins lead slow evening theme far in depth of evening symphony",
+            "We hold program in warm hands now in this big concert hall",
+            "Brass enters after quiet strings play under solemn evening orchestra"
+          ],
+          [
+            "Hall freezes before main motif begins while conductor leads symphony tonight",
+            "We hear depth of big orchestra sound in light of big hall",
+            "Evening symphony grows inside hall now till solemn final chord rings",
+            "We watch conductor and whole hall in depth of evening symphony"
+          ]
+        ],
+        "choruses": [
+          [
+            "We stay in big concert hall tonight while conductor leads symphony tonight",
+            "Orchestra leads us toward grand finale in light of big hall",
+            "Strings carry solemn theme of evening till solemn final chord rings",
+            "Hall breathes together with big music in depth of evening symphony"
+          ],
+          [
+            "Conductor holds whole orchestra together in this big concert hall",
+            "Violins rise above evening hall now under solemn evening orchestra",
+            "We hear powerful final chord ringing while conductor leads symphony tonight",
+            "Symphony fills every row of hall now in light of big hall"
+          ],
+          [
+            "Spotlight falls softly on musicians till solemn final chord rings",
+            "We applaud after grand finale ends in depth of evening symphony",
+            "This music stays inside our hall now in this big concert hall",
+            "Evening ends with solemn orchestra sound under solemn evening orchestra"
+          ]
+        ],
+        "bridges": [
+          [
+            "Conductor lowers baton after finale till solemn final chord rings",
+            "We quietly leave big concert hall in depth of evening symphony"
+          ],
+          [
+            "Strings fall silent in evening quiet in this big concert hall",
+            "Hall keeps last chord of night safe under solemn evening orchestra"
+          ]
+        ]
+      }
+    }
+  },
+  "goals": {
+    "workout": {
+      "ru_lines": [
+        "Ноги сами несут вперёд",
+        "Пульс стучит в ровный такт",
+        "Дыханье держит ровный темп",
+        "Мышцы помнят каждое усилие",
+        "Финиш уже виден впереди",
+        "Сила растёт с каждым шагом"
+      ],
+      "en_lines": [
+        "Legs carry me forward",
+        "Pulse beats in steady rhythm",
+        "Breath keeps even tempo",
+        "Muscles remember every effort",
+        "Finish is already ahead",
+        "Strength grows with every step"
+      ]
+    },
+    "focus": {
+      "ru_lines": [
+        "Мысли собираются в одну линию",
+        "Взгляд держится на одной точке",
+        "Тишина помогает держать ритм",
+        "Руки делают дело без суеты",
+        "Каждая минута работает на цель",
+        "Внимание течёт ровным потоком"
+      ],
+      "en_lines": [
+        "Thoughts gather into single line",
+        "Eyes stay on one point",
+        "Quiet helps keep rhythm",
+        "Hands work without hurry",
+        "Every minute works toward goal",
+        "Attention flows in steady stream"
+      ]
+    },
+    "chill": {
+      "ru_lines": [
+        "Мы лежим и смотрим в небо",
+        "Тёплый ветер качает траву",
+        "Время течёт очень медленно",
+        "Плечи отпускают дневную усталость",
+        "Облака плывут над тихим полем",
+        "Ничего больше не нужно делать"
+      ],
+      "en_lines": [
+        "We lie watching sky",
+        "Warm wind rocks grass gently",
+        "Time flows very slowly",
+        "Shoulders release daily tiredness",
+        "Clouds drift above quiet field",
+        "Nothing else needs doing now"
+      ]
+    },
+    "drive": {
+      "ru_lines": [
+        "Дорога тянется прямо к горизонту",
+        "Мы жмём на газ и летим",
+        "Ветер бьёт в лицо на скорости",
+        "Ночной город пролетает мимо",
+        "Музыка громче шума колёс",
+        "Мы уходим далеко от дома"
+      ],
+      "en_lines": [
+        "Road stretches straight to horizon",
+        "We push gas and fly forward",
+        "Wind hits faces at high speed",
+        "Night city flies past windows",
+        "Music is louder than wheel noise",
+        "We leave home far behind us"
+      ]
+    },
+    "party": {
+      "ru_lines": [
+        "Все танцуют в кругу света",
+        "Музыка собирает друзей вместе",
+        "Мы поднимаем руки к небу",
+        "Ночь обещает громкие песни",
+        "Стол накрыт для шумной компании",
+        "Смех летит над весёлой толпой"
+      ],
+      "en_lines": [
+        "Everyone dances in circle of light",
+        "Music gathers friends together",
+        "We raise hands toward sky",
+        "Night promises loud songs",
+        "Table is set for loud company",
+        "Laughter flies above happy crowd"
+      ]
+    },
+    "sleep": {
+      "ru_lines": [
+        "Мы закрываем глаза в тишине",
+        "Дыханье становится медленным",
+        "Одеяло держит тепло ночи",
+        "Мысли растворяются в темноте",
+        "Город за окном затихает",
+        "Сон приходит мягким тёплым берегом"
+      ],
+      "en_lines": [
+        "We close eyes in silence",
+        "Breath becomes slow and deep",
+        "Blanket keeps warmth of night",
+        "Thoughts dissolve into darkness",
+        "City outside grows quiet",
+        "Sleep comes like soft warm shore"
+      ]
+    },
+    "mix": {
+      "ru_lines": [
+        "Мы пробуем всё подряд без остановки",
+        "Настроение прыгает от песни к песне",
+        "Каждый трек открывает новый вечер",
+        "Мы смешиваем танцы тишину и свет",
+        "Вечер не держит нас в одном ритме",
+        "Музыка ведёт от заката к рассвету"
+      ],
+      "en_lines": [
+        "We try everything without stopping",
+        "Mood jumps from song to song",
+        "Every track opens new evening",
+        "We mix dancing silence and light",
+        "Evening never holds one rhythm",
+        "Music leads from sunset to dawn"
+      ]
+    }
+  }
+}

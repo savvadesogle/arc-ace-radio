@@ -510,6 +510,295 @@
         "Dawn Ceremony",
         "Epilogue of the Journey"
       ]
+    },
+    "metal": {
+      "caption_en": "heavy metal, 140 BPM, downtuned distorted electric guitars, double-kick drums, driving bass and virtuoso solos, powerful and fierce",
+      "topics_ru": [
+        "Брошенный завод на рассвете и первая репетиция в его цеху",
+        "Мотопробег по desert-шоссе навстречу грозе",
+        "Кузнец, который куёт меч перед последним боем",
+        "Сражение на мосту под раскаты барабанов"
+      ],
+      "topics_en": [
+        "An abandoned factory at dawn and a first rehearsal in its hall",
+        "A motorcycle run down a desert highway toward a thunderstorm",
+        "A blacksmith forging a sword before the final battle",
+        "A battle on a bridge under rolling drums"
+      ],
+      "title_seeds_ru": ["Цех на рассвете", "Шоссе и гроза", "Меч кузнеца", "Мост перед боем", "Сталь и пепел", "Последний удар"],
+      "title_seeds_en": ["Hall at Dawn", "Highway Thunderstorm", "Blacksmith's Sword", "Bridge Before Battle", "Steel and Ash", "Final Blow"]
+    },
+    "punk": {
+      "caption_en": "punk rock, 155 BPM, raw distorted guitars, fast pounding drums, gritty bass guitar, rebellious and raw",
+      "topics_ru": [
+        "Скейт-парк в пустующей промзоне после школы",
+        "Самодельная сцена из ящиков во дворе на окраине",
+        "Ночной протест юности: плакаты и смех под дождём",
+        "Старый гараж, краска на стенах и первая песня группы"
+      ],
+      "topics_en": [
+        "A skate park in an empty industrial zone after school",
+        "A homemade stage of crates in a backyard on the edge of town",
+        "A youthful night protest: posters and laughter in the rain",
+        "An old garage, paint on the walls and a band's first song"
+      ],
+      "title_seeds_ru": ["Промзона после школы", "Сцена из ящиков", "Плакаты под дождём", "Краска на стенах гаража", "Громче слов", "Без разрешения"],
+      "title_seeds_en": ["Empty Industrial Zone", "Stage Made of Crates", "Posters in the Rain", "Garage Wall Paint", "Louder Than Words", "No Permission Needed"]
+    },
+    "indiealt": {
+      "caption_en": "indie alternative rock, 118 BPM, jangly electric guitars, melodic bass and live drums, bittersweet and earnest",
+      "topics_ru": [
+        "Переезд в чужой город с одним чемоданом и гитарой",
+        "Письма между двумя студенческими общежитиями",
+        "Маленький книжный магазин закрывается после двадцати лет",
+        "Вечерняя электричка и разговор о будущем"
+      ],
+      "topics_en": [
+        "Moving to a foreign city with one suitcase and a guitar",
+        "Letters between two student dormitories",
+        "A small bookshop closing after twenty years",
+        "An evening commuter train and a talk about the future"
+      ],
+      "title_seeds_ru": ["Один чемодан", "Письма из общежития", "Закрытый книжный", "Электричка вечером", "Чужой город", "Начать заново"],
+      "title_seeds_en": ["One Suitcase", "Dormitory Letters", "The Closing Bookshop", "Evening Commuter Train", "A Foreign City", "Starting Over"]
+    },
+    "rnb": {
+      "caption_en": "contemporary R&B, 82 BPM, smooth electric piano, deep sub-bass, silky synths and finger-snap groove, sensual and soulful",
+      "topics_ru": [
+        "Медленный танец в полупустой квартире после полуночи",
+        "Признание в лифте между третьим и пятым этажом",
+        "Ужин при свечах и разговор, которого давно ждали",
+        "Прогулка по ночному городу в объятиях после дождя"
+      ],
+      "topics_en": [
+        "A slow dance in a half-empty apartment after midnight",
+        "A confession in an elevator between the third and fifth floors",
+        "A candlelit dinner and a long-awaited conversation",
+        "A walk through the night city in an embrace after the rain"
+      ],
+      "title_seeds_ru": ["После полуночи вдвоём", "Лифт между этажами", "Ужин при свечах", "Город после дождя", "Медленный танец", "Слова, которых ждали"],
+      "title_seeds_en": ["After Midnight Together", "Between Floors", "Candlelit Dinner", "City After Rain", "Slow Dance", "Words We Waited For"]
+    },
+    "funkdisco": {
+      "caption_en": "funk and disco, 112 BPM, slap bass guitar, wah-wah rhythm guitar, brass stabs and disco strings, groovy and sparkling",
+      "topics_ru": [
+        "Танцпол дискотеки семьдесят восьмого года в субботу вечером",
+        "Дружеская вечеринка, где все вдруг начинают танцевать",
+        "Диджей находит забытую плёнку с идеальным грувом",
+        "Летний фестиваль, фанки-группа и закат над площадью"
+      ],
+      "topics_en": [
+        "A disco dance floor in 1978 on a Saturday night",
+        "A friends' party where everyone suddenly starts dancing",
+        "A DJ finds a forgotten tape with the perfect groove",
+        "A summer festival, a funk band and sunset over the square"
+      ],
+      "title_seeds_ru": ["Суббота семьдесят восьмого", "Все вдруг танцуют", "Забытая плёнка", "Закат на площади", "Грув до утра", "Блестки и бас"],
+      "title_seeds_en": ["Saturday in '78", "Everyone Suddenly Dances", "The Forgotten Tape", "Sunset Over the Square", "Groove Until Morning", "Glitter and Bass"]
+    },
+    "reggae": {
+      "caption_en": "reggae, 72 BPM, offbeat rhythm guitar, deep melodic bass, organ bubbles and relaxed drums, warm and laid-back",
+      "topics_ru": [
+        "Гамак под пальмами и шум прибоя на рассвете",
+        "Рыбацкая лодка возвращается в тихой лагуне",
+        "Уличный фестиваль на набережной жаркого порта",
+        "Друзья чинят старую лодку и смеются до вечера"
+      ],
+      "topics_en": [
+        "A hammock under palms and surf noise at dawn",
+        "A fishing boat returning in a quiet lagoon",
+        "A street festival on the embankment of a hot port",
+        "Friends repairing an old boat and laughing until evening"
+      ],
+      "title_seeds_ru": ["Гамак под пальмами", "Тихая лагуна", "Фестиваль в порту", "Старая лодка", "Шум прибоя", "Жаркий полдень"],
+      "title_seeds_en": ["Hammock Under Palms", "Quiet Lagoon", "Port Festival", "The Old Boat", "Sound of Surf", "Hot Noon"]
+    },
+    "blues": {
+      "caption_en": "electric blues, 85 BPM, expressive electric guitar bends, harmonica, walking bass and brushed drums, soulful and melancholic",
+      "topics_ru": [
+        "Дальнобойщик едет всю ночь под одинокий саксофон и гитару",
+        "Старый бар на перекрёстке, где каждый вечер поют блюз",
+        "Письмо, которое так и не отправили, на пыльном столе",
+        "Поезд через пыльные равнины и мысли о доме"
+      ],
+      "topics_en": [
+        "A trucker driving all night to a lonely guitar",
+        "An old crossroads bar where blues is sung every evening",
+        "A letter never sent, on a dusty table",
+        "A train across dusty plains and thoughts of home"
+      ],
+      "title_seeds_ru": ["Ночная трасса", "Бар на перекрёстке", "Неотправленное письмо", "Пыльные равнины", "Дорога домой", "Одинокая гитара"],
+      "title_seeds_en": ["Night Highway", "Bar at the Crossroads", "The Unsent Letter", "Dusty Plains", "Road Home", "Lonely Guitar"]
+    },
+    "country": {
+      "caption_en": "country music, 104 BPM, acoustic guitar, pedal steel guitar, fiddle and banjo, warm storytelling",
+      "topics_ru": [
+        "Ферма на рассвете: поля, лошади и запах сена",
+        "Маленький городок, ярмарка и танец под открытым небом",
+        "Дорога домой через кукурузные поля и старые церкви",
+        "История деда о реке, которую больше нет на карте"
+      ],
+      "topics_en": [
+        "A farm at dawn: fields, horses and the smell of hay",
+        "A small town, a fair and dancing under the open sky",
+        "The road home through cornfields and old churches",
+        "A grandfather's story about a river no longer on the map"
+      ],
+      "title_seeds_ru": ["Рассвет на ферме", "Ярмарка в городке", "Кукурузные поля", "Река с карты деда", "Запах сена", "Дорога домой"],
+      "title_seeds_en": ["Dawn on the Farm", "Small Town Fair", "Cornfields", "Grandfather's River", "Smell of Hay", "Road Home"]
+    },
+    "chanson": {
+      "caption_en": "Russian chanson, 90 BPM, accordion, acoustic guitar, double bass and lyrical violin, heartfelt and nostalgic",
+      "topics_ru": [
+        "Старый двор, лавочка у подъезда и вечерние разговоры",
+        "Поезд в дальнюю дорогу и прощание на перроне",
+        "Маленькая пекарня на углу, куда ходят с детства",
+        "Воспоминания о лете, которое казалось бесконечным"
+      ],
+      "topics_en": [
+        "An old courtyard, a bench by the entrance and evening talks",
+        "A long-distance train and a farewell on the platform",
+        "A small bakery on the corner visited since childhood",
+        "Memories of a summer that seemed endless"
+      ],
+      "title_seeds_ru": ["Лавочка во дворе", "Перрон перед отъездом", "Пекарня на углу", "Бесконечное лето", "Старый двор", "До свидания"],
+      "title_seeds_en": ["Bench in the Courtyard", "Platform Farewell", "Bakery on the Corner", "Endless Summer", "The Old Courtyard", "See You Soon"]
+    },
+    "authorsong": {
+      "caption_en": "author song, 88 BPM, fingerpicked acoustic guitar, soft piano, intimate vocals, sincere and poetic",
+      "topics_ru": [
+        "Костёр на берегу лесной реки и песни до рассвета",
+        "Письмо другу, которого давно не видел",
+        "Город засыпает, а гитара всё звучит у окна",
+        "Дорога пешком через осенний лес к старому дому"
+      ],
+      "topics_en": [
+        "A campfire on a forest river bank and songs until dawn",
+        "A letter to a friend not seen in a long time",
+        "The city sleeps while a guitar still sounds by the window",
+        "Walking through an autumn forest to an old house"
+      ],
+      "title_seeds_ru": ["Костёр у реки", "Письмо другу", "Гитара у окна", "Осенний лес пешком", "Стихи у костра", "Дом, куда возвращаемся"],
+      "title_seeds_en": ["Campfire by the River", "Letter to a Friend", "Guitar by the Window", "Through the Autumn Forest", "Poems by the Fire", "The House We Return To"]
+    },
+    "children": {
+      "caption_en": "kids pop song, 112 BPM, bright piano, playful synths, ukulele and handclaps, cheerful and innocent",
+      "topics_ru": [
+        "Первый день в школе и новый рюкзак с динозавром",
+        "День рождения с тортом, шарами и загадыванием желаний",
+        "Поход в лес с папой: шишки, ягоды и истории у костра",
+        "Поездка на поезде к бабушке с чемоданом игрушек"
+      ],
+      "topics_en": [
+        "First day of school and a new backpack with a dinosaur",
+        "A birthday with cake, balloons and making a wish",
+        "A forest trip with dad: pinecones, berries and campfire stories",
+        "A train trip to grandma's with a suitcase of toys"
+      ],
+      "title_seeds_ru": ["Рюкзак с динозавром", "Торт и шары", "Загадай желание", "Лес с папой", "Поезд к бабушке", "Чемодан игрушек"],
+      "title_seeds_en": ["Dinosaur Backpack", "Cake and Balloons", "Make a Wish", "Forest With Dad", "Train to Grandma's", "Suitcase of Toys"]
+    },
+    "techno": {
+      "caption_en": "techno, 130 BPM, driving four-on-the-floor kick, pulsing bassline, industrial synth stabs and hi-hats, hypnotic and minimal",
+      "topics_ru": [
+        "Ночной склад превращается в подземный клуб",
+        "Поезд сквозь индустриальный город под ровный бит",
+        "Заводской цех ночью, машины и ритм как пульс",
+        "Депозитарий будущего: неон, дым и монотонный грув"
+      ],
+      "topics_en": [
+        "A night warehouse becomes an underground club",
+        "A train through an industrial city to a steady beat",
+        "A factory hall at night, machines and rhythm like a pulse",
+        "A future depot: neon, smoke and a monotonous groove"
+      ],
+      "title_seeds_ru": ["Склад ночью", "Поезд и цеха", "Ритм как пульс", "Неон и дым", "Подземный клуб", "Монотонный грув"],
+      "title_seeds_en": ["Warehouse at Night", "Train and Workshops", "Rhythm Like a Pulse", "Neon and Smoke", "Underground Club", "Monotonous Groove"]
+    },
+    "trance": {
+      "caption_en": "trance, 138 BPM, soaring synth leads, rolling bassline, arp sequences and uplifting pads, euphoric and melodic",
+      "topics_ru": [
+        "Полёт над облаками к рассвету в чужой стране",
+        "Фестиваль под открытым небом, руки к звёздам",
+        "Море света и людей, растворяющихся в мелодии",
+        "Дорога в горы, где каждый поворот — как кульминация"
+      ],
+      "topics_en": [
+        "A flight above the clouds toward dawn in a foreign country",
+        "An open-air festival, hands raised to the stars",
+        "A sea of light and people dissolving into melody",
+        "A mountain road where every turn feels like a climax"
+      ],
+      "title_seeds_ru": ["Над облаками к рассвету", "Руки к звёздам", "Море света", "Дорога в горы", "Кульминация", "Полёт сквозь мелодию"],
+      "title_seeds_en": ["Above the Clouds to Dawn", "Hands to the Stars", "Sea of Light", "Road to the Mountains", "The Climax", "Flight Through Melody"]
+    },
+    "dubstep": {
+      "caption_en": "dubstep, 140 BPM, wobble bass, half-time drums, distorted synths and glitch effects, aggressive and futuristic",
+      "topics_ru": [
+        "Робот просыпается в руинах неонового города",
+        "Гонка дронов над ночным мегаполисом",
+        "Подростки собирают басовую машину в гараже брата",
+        "Киберпанк-рынок: звуки, вспышки и тяжёлый суббас"
+      ],
+      "topics_en": [
+        "A robot waking up in the ruins of a neon city",
+        "A drone race over a night megapolis",
+        "Teens building a bass machine in a brother's garage",
+        "A cyberpunk market: sounds, flashes and heavy sub-bass"
+      ],
+      "title_seeds_ru": ["Робот в руинах", "Гонка дронов", "Бас-машина в гараже", "Киберрынок", "Неоновый мегаполис", "Тяжёлый суббас"],
+      "title_seeds_en": ["Robot in the Ruins", "Drone Race", "Garage Bass Machine", "Cyber Market", "Neon Megapolis", "Heavy Sub-Bass"]
+    },
+    "classical": {
+      "caption_en": "classical music, 76 BPM, grand piano, string quartet, woodwinds and soft horns, elegant and timeless",
+      "topics_ru": [
+        "Бал в старом дворце при свечах и шорохе платьев",
+        "Юный пианист играет первый концерт в тихом зале",
+        "Утренний сад, фонтан и медленная прогулка вдоль аллеи",
+        "Библиотека особняка: письма, рояль и дождь за окном"
+      ],
+      "topics_en": [
+        "A ball in an old candlelit palace with rustling dresses",
+        "A young pianist playing a first concert in a quiet hall",
+        "A morning garden, a fountain and a slow walk along an alley",
+        "A mansion library: letters, a grand piano and rain outside"
+      ],
+      "title_seeds_ru": ["Бал при свечах", "Первый концерт", "Сад и фонтан", "Библиотека особняка", "Тихий зал", "Дождь и рояль"],
+      "title_seeds_en": ["Candlelit Ball", "First Concert", "Garden and Fountain", "Mansion Library", "Quiet Hall", "Rain and Grand Piano"]
+    },
+    "latin": {
+      "caption_en": "latin music, 104 BPM, nylon guitar, conga percussion, bright trumpet and piano montuno, festive and rhythmic",
+      "topics_ru": [
+        "Уличный карнавал: танцы, барабаны и смех до ночи",
+        "Вечер в гавани, гитара и запах моря с пряностями",
+        "Деревенская свадьба под звёздами и живая музыка",
+        "Старый рынок: фрукты, специи и ритм на каждой площади"
+      ],
+      "topics_en": [
+        "A street carnival: dancing, drums and laughter till night",
+        "An evening in a harbor, guitar and the smell of sea and spices",
+        "A village wedding under the stars with live music",
+        "An old market: fruit, spices and rhythm in every square"
+      ],
+      "title_seeds_ru": ["Карнавал на улице", "Вечер в гавани", "Свадьба под звёздами", "Старый рынок", "Барабаны и смех", "Ритм площади"],
+      "title_seeds_en": ["Street Carnival", "Harbor Evening", "Wedding Under the Stars", "The Old Market", "Drums and Laughter", "Rhythm of the Square"]
+    },
+    "piano": {
+      "caption_en": "solo piano, 76 BPM, expressive grand piano, soft pedal resonance and intimate dynamics, lyrical and reflective",
+      "topics_ru": [
+        "Ночной рояль в пустой квартире и мысли о прошлом",
+        "Пианистка репетирует перед важным концертом на рассвете",
+        "Старый дом, дождь и ноты, найденные на чердаке",
+        "Медленный вечер: чай, книга и тихая мелодия без слов"
+      ],
+      "topics_en": [
+        "A night grand piano in an empty apartment and thoughts of the past",
+        "A pianist rehearsing before an important concert at dawn",
+        "An old house, rain and sheet music found in the attic",
+        "A slow evening: tea, a book and a quiet melody without words"
+      ],
+      "title_seeds_ru": ["Рояль ночью", "Репетиция перед концертом", "Ноты на чердаке", "Дождь и чай", "Тихая мелодия", "Мысли о прошлом"],
+      "title_seeds_en": ["Grand Piano at Night", "Rehearsal Before the Concert", "Sheet Music in the Attic", "Rain and Tea", "Quiet Melody", "Thoughts of the Past"]
     }
   },
   "energy_en": {

@@ -35,7 +35,35 @@
       { id: 'jazz',       label: 'Джаз',           icon: '🎷' },
       { id: 'indiefolk',  label: 'Инди-фолк',      icon: '🍃' },
       { id: 'ambient',    label: 'Эмбиент',        icon: '🌊' },
-      { id: 'orchestral', label: 'Оркестр и кино', icon: '🎬' }
-    ]
+      { id: 'orchestral', label: 'Оркестр и кино', icon: '🎬' },
+      { id: 'metal',      label: 'Метал',                    icon: '🤘' },
+      { id: 'punk',       label: 'Панк',                     icon: '🔥' },
+      { id: 'indiealt',   label: 'Инди и альтернатива',      icon: '🌿' },
+      { id: 'rnb',        label: 'R&B и соул',               icon: '🎙' },
+      { id: 'funkdisco',  label: 'Фанк и диско',             icon: '🕺' },
+      { id: 'reggae',     label: 'Регги',                    icon: '🌴' },
+      { id: 'blues',      label: 'Блюз',                      icon: '🎺' },
+      { id: 'country',    label: 'Кантри',                    icon: '🤠' },
+      { id: 'chanson',    label: 'Шансон',                    icon: '🍷' },
+      { id: 'authorsong', label: 'Авторская песня',          icon: '✍' },
+      { id: 'children',   label: 'Детская',                   icon: '🧸' },
+      { id: 'techno',     label: 'Техно',                     icon: '🏭' },
+      { id: 'trance',     label: 'Транс',                     icon: '✨' },
+      { id: 'dubstep',    label: 'Дабстеп',                   icon: '🌪' },
+      { id: 'classical',  label: 'Классика',                  icon: '🎻' },
+      { id: 'latin',      label: 'Латина',                    icon: '💃' },
+      { id: 'piano',      label: 'Классическое фортепиано',   icon: '🎹' }
+    ],
+    storage: {
+      default_tracks_dir: 'C:\\ACE-Radio-Tracks',
+      drives: [
+        { drive: 'C:', root: 'C:\\', is_default: true },
+        { drive: 'E:', root: 'E:\\' },
+        { drive: 'F:', root: 'F:\\' },
+        { drive: 'I:', root: 'I:\\' },
+        { drive: 'T:', root: 'T:\\' },
+        { drive: 'Z:', root: 'Z:\\' }
+      ]
+    }
   };
 })();

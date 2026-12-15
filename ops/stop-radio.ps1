@@ -5,16 +5,19 @@
 .DESCRIPTION
   Finds the owner PID of -RadioPort via Get-NetTCPConnection (State=Listen) and verifies it is really our radio server: the executable is python* and the command line contains both "ace-radio" and "server.py". Only then is the process stopped (Stop-Process -Force). If the identity cannot be confirmed the script refuses to kill anything; pass -Force only if you are sure the port owner is the radio server.
 
-  AceMusic (default port 23765) is NOT touched by default. With -StopAceMusic, the owner of -AcePort is verified to look like acemusic.exe and its whole process tree is killed with: taskkill /PID <owner> /T /F.
+  AceMusic (default port 23765) is NOT touched by default. With -StopAceMusic, the owners of -AcePort and -AcePort2 are verified (executable path must contain "ACE Music\acemusic.exe") and their whole process trees are killed with: taskkill /PID <owner> /T /F.
 
 .PARAMETER RadioPort
   Port of the radio server to stop. Default 23800.
 
 .PARAMETER AcePort
-  Port of the AceMusic service (only used with -StopAceMusic). Default 23765.
+  Port of the first AceMusic service (only used with -StopAceMusic). Default 23765.
+
+.PARAMETER AcePort2
+  Port of the second AceMusic service, Turbo mode (only used with -StopAceMusic). Default 23766.
 
 .PARAMETER StopAceMusic
-  Also stop the AceMusic process tree owning -AcePort. Off by default.
+  Also stop the AceMusic process trees owning -AcePort and -AcePort2. Off by default.
 
 .PARAMETER Force
   Bypass identity checks (radio python/server.py match, acemusic.exe match). Use only if you are sure.
@@ -31,6 +34,7 @@
 param(
     [Parameter()][ValidateRange(1,65535)][int]$RadioPort = 23800,
     [Parameter()][ValidateRange(1,65535)][int]$AcePort = 23765,
+    [Parameter()][ValidateRange(1,65535)][int]$AcePort2 = 23766,
     [switch]$StopAceMusic,
     [switch]$Force
 )
@@ -80,8 +84,8 @@ function Test-IsRadioProcess {
 function Test-IsAceMusicProcess {
     param($OwnerInfo)
     if ($null -eq $OwnerInfo) { return $false }
-    if ($OwnerInfo.ExecutablePath -and ($OwnerInfo.ExecutablePath -match 'acemusic')) { return $true }
-    if ($OwnerInfo.Name -and ($OwnerInfo.Name -match 'acemusic')) { return $true }
+    # Strict check (per spec): only the real AceMusic binary is ever killed.
+    if ($OwnerInfo.ExecutablePath -and ($OwnerInfo.ExecutablePath -match 'ACE Music\\acemusic\.exe$')) { return $true }
     return $false
 }
 
@@ -102,7 +106,7 @@ function Wait-PortFree {
 
 Write-Host '=== Stop Ace Radio ==='
 Write-Host " Radio port: $RadioPort"
-Write-Host " AceMusic port: $AcePort (touched only with -StopAceMusic)"
+Write-Host " AceMusic ports: $AcePort/$AcePort2 (touched only with -StopAceMusic)"
 Write-Host ''
 
 # Radio: stop only the verified owner of -RadioPort.
@@ -135,36 +139,40 @@ if ($null -eq $radioOwner) {
     }
 }
 
-# AceMusic: untouched unless explicitly requested.
+# AceMusic: untouched unless explicitly requested. With -StopAceMusic both
+# AceMusic owners (-AcePort and -AcePort2) are checked; a process tree is only
+# killed after its executable path is confirmed to contain ACE Music\acemusic.exe.
 if ($StopAceMusic) {
-    $aceOwner = Get-PortOwner -Port $AcePort
-    if ($null -eq $aceOwner) {
-        Write-Host "[acemusic] Port $AcePort`: nothing listening - nothing to stop."
-    } else {
-        Write-Host "[acemusic] Owner of port $($AcePort): PID $($aceOwner.Pid) $($aceOwner.Name) $($aceOwner.ExecutablePath)"
-        $isAce = Test-IsAceMusicProcess -OwnerInfo $aceOwner
-        if ($isAce -or $Force) {
-            if ($Force -and -not $isAce) {
-                Write-Warning 'AceMusic identity check did not confirm acemusic.exe; -Force given, stopping anyway.'
-            }
-            Write-Host "  Stopping AceMusic tree (taskkill /PID $($aceOwner.Pid) /T /F) ..."
-            & taskkill.exe /PID $aceOwner.Pid /T /F
-            if ($LASTEXITCODE -ne 0) {
-                Write-Warning "taskkill exited with code $LASTEXITCODE."
-            }
-            if (Wait-PortFree -Port $AcePort) {
-                Write-Host "  AceMusic stopped; port $AcePort is free."
-            } else {
-                Write-Warning "  Port $AcePort still busy after stop - check manually."
-            }
+    foreach ($acePortToStop in @($AcePort, $AcePort2)) {
+        $aceOwner = Get-PortOwner -Port $acePortToStop
+        if ($null -eq $aceOwner) {
+            Write-Host "[acemusic] Port $acePortToStop`: nothing listening - nothing to stop."
         } else {
-            Write-Warning "Refusing to kill PID $($aceOwner.Pid): port $AcePort owner does not look like acemusic.exe."
-            Write-Warning 'If you are sure, re-run with -Force.'
-            exit 1
+            Write-Host "[acemusic] Owner of port $($acePortToStop): PID $($aceOwner.Pid) $($aceOwner.Name) $($aceOwner.ExecutablePath)"
+            $isAce = Test-IsAceMusicProcess -OwnerInfo $aceOwner
+            if ($isAce -or $Force) {
+                if ($Force -and -not $isAce) {
+                    Write-Warning 'AceMusic identity check did not confirm ACE Music\acemusic.exe; -Force given, stopping anyway.'
+                }
+                Write-Host "  Stopping AceMusic tree (taskkill /PID $($aceOwner.Pid) /T /F) ..."
+                & taskkill.exe /PID $aceOwner.Pid /T /F
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "taskkill exited with code $LASTEXITCODE."
+                }
+                if (Wait-PortFree -Port $acePortToStop) {
+                    Write-Host "  AceMusic stopped; port $acePortToStop is free."
+                } else {
+                    Write-Warning "  Port $acePortToStop still busy after stop - check manually."
+                }
+            } else {
+                Write-Warning "Refusing to kill PID $($aceOwner.Pid): port $acePortToStop owner exe path does not contain 'ACE Music\acemusic.exe' ($($aceOwner.ExecutablePath))."
+                Write-Warning 'If you are sure, re-run with -Force.'
+                exit 1
+            }
         }
     }
 } else {
-    Write-Host "[acemusic] Untouched. Pass -StopAceMusic to also stop AceMusic on port $AcePort."
+    Write-Host "[acemusic] Untouched. Pass -StopAceMusic to also stop AceMusic on ports $AcePort/$AcePort2."
 }
 
 Write-Host 'Done.'

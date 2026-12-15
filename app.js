@@ -47,6 +47,7 @@ var els = {
   trackTitle: $('trackTitle'),
   trackSub: $('trackSub'),
   statusChip: $('statusChip'),
+  turboBadge: $('turboBadge'),
   wave: $('waveCanvas'),
   curTime: $('curTime'),
   totTime: $('totTime'),
@@ -75,7 +76,32 @@ var els = {
   setRedo: $('setRedo'),
   setScoreBatch: $('setScoreBatch'),
   setDuration: $('setDuration'),
+  setTurbo: $('setTurbo'),
+  setDivEnabled: $('setDivEnabled'),
+  setDivCooldown: $('setDivCooldown'),
+  divCooldownVal: $('divCooldownVal'),
+  setDivStrict: $('setDivStrict'),
+  divDisabledNote: $('divDisabledNote'),
+  setTracksDrive: $('setTracksDrive'),
+  setTracksFolder: $('setTracksFolder'),
+  storageCurrent: $('storageCurrent'),
+  storagePreview: $('storagePreview'),
   generateBtn: $('generateBtn'),
+  cacheSummary: $('cacheSummary'),
+  tracksBadge: $('tracksBadge'),
+  cachePools: $('cachePools'),
+  cacheReady: $('cacheReady'),
+  cacheReadyEmpty: $('cacheReadyEmpty'),
+  cacheGenerating: $('cacheGenerating'),
+  cacheGenTitle: $('cacheGenTitle'),
+  cacheGenMeta: $('cacheGenMeta'),
+  cacheGenBar: $('cacheGenBar'),
+  cacheGenProgress: $('cacheGenProgress'),
+  recentChips: $('recentChips'),
+  recentNote: $('recentNote'),
+  genreSearch: $('genreSearch'),
+  genreCount: $('genreCount'),
+  genreEmpty: $('genreEmpty'),
   historyList: $('historyList'),
   historyEmpty: $('historyEmpty'),
   genreList: $('genreList'),
@@ -92,6 +118,20 @@ var state = {
   ready: [],
   generating: null,
   history: [],
+  cache: null,           // state.cache с сервера (может отсутствовать у старого сервера)
+  pools: [],             // state.pools с сервера (может отсутствовать)
+  backend: null,         // имя текущего бэкенда (fallback-бейдж пула)
+  genreFilter: '',
+  turboDirty: false,     // пользователь только что переключил TURBO, ждём подтверждения сервера
+  diversityDirty: false, // аналогично для настроек разнообразия
+  storage: null,          // state.storage с сервера (может отсутствовать у старого сервера)
+  presetsStorage: (window.RADIO_PRESETS && window.RADIO_PRESETS.storage) || null,
+  storageDirty: false,    // пользователь только что выбрал диск/папку, ждём подтверждения сервера
+  storageTimer: null,
+  lastServerStorageKey: undefined,
+  _drivesSig: '',
+  lastServerTurbo: undefined,
+  lastServerDiversityKey: undefined,
   favorites: loadFavorites(),
   serverOk: true,
   pollTimer: null,
@@ -244,13 +284,19 @@ function setServerOk(ok) {
 function refreshPresetsFromServer() {
   return apiGet('/api/presets')
     .then(function (data) {
+      if (data && data.storage && typeof data.storage === 'object') {
+        state.presetsStorage = data.storage;
+        renderStorageDrives(serverStorageInfo().drive);
+      }
       if (data && Array.isArray(data.goals) && data.goals.length &&
           Array.isArray(data.genres) && data.genres.length) {
         state.presets = {
           goals: data.goals,
           langs: (Array.isArray(data.langs) && data.langs.length) ? data.langs : state.presets.langs,
-          genres: data.genres
+          genres: data.genres,
+          storage: (data.storage && typeof data.storage === 'object') ? data.storage : state.presets.storage
         };
+        if (state.presets.storage) state.presetsStorage = state.presets.storage;
         renderGoalPills();
         renderLangPills();
         renderGenreCards();
@@ -266,6 +312,15 @@ function applyServerState(s) {
   state.ready = Array.isArray(s.ready) ? s.ready : [];
   state.generating = s.generating || null;
   state.history = Array.isArray(s.history) ? s.history : [];
+  // Новые поля контракта C: могут отсутствовать у старого сервера — читаем защитно.
+  state.cache = (s.cache && typeof s.cache === 'object') ? s.cache : null;
+  state.pools = Array.isArray(s.pools) ? s.pools : [];
+  state.backend = s.backend || s.current_backend || s.backend_name ||
+    (s.mode && s.mode.backend) || state.backend;
+  // База треков: storage может отсутствовать у старого сервера — тогда
+  // serverStorageInfo() откатится на mode.settings / presets / дефолт.
+  var srvStorage = s.storage || (s.mode && s.mode.storage) || null;
+  if (srvStorage && typeof srvStorage === 'object') state.storage = srvStorage;
 
   syncModeUi();
   renderPlayerHead();
@@ -273,6 +328,7 @@ function applyServerState(s) {
   renderGenNotice();
   renderGenreCardsActive();
   renderHistory();
+  renderCachePanel();
   maybePreloadNext();
 }
 
@@ -299,6 +355,13 @@ function startPolling() {
 
 /* ============================ Режим (mode) ============================ */
 
+// Сервер (особенно старый) может прислать AB3/Midpoint/Euler16 — в select
+// значения только lowercase, иначе value="" и дальше уйдёт пустой sampler.
+function normalizeSamplerValue(v) {
+  var s = String(v || '').toLowerCase();
+  return (s === 'midpoint' || s === 'euler16') ? s : 'ab3';
+}
+
 function currentModeFromUi() {
   var seed = parseInt(els.setSeed.value, 10);
   if (isNaN(seed)) seed = -1;
@@ -307,19 +370,29 @@ function currentModeFromUi() {
   buffer = Math.max(1, Math.min(5, buffer));
   var steps = parseInt(els.setSteps.value, 10);
   if (isNaN(steps) || steps < 1) steps = 15;
+  var storageUi = readStorageFromUi();
 
   return {
     goal: state.mode ? state.mode.goal : 'mix',
     lang: state.mode ? state.mode.lang : 'all',
     genre_id: state.mode ? state.mode.genre_id : null,
     buffer: buffer,
+    // TURBO может отсутствовать у старого сервера — поле просто игнорируется им.
+    turbo: els.setTurbo ? !!els.setTurbo.checked : false,
+    // База треков: шлём оба поля и на верхнем уровне, и в settings —
+    // старый сервер их проигнорирует, новый подхватит откуда удобно.
+    tracks_drive: storageUi.drive,
+    tracks_dir: storageUi.tracks_dir,
     settings: {
       seed: seed,
-      sampler: els.setSampler.value,
+      sampler: normalizeSamplerValue(els.setSampler.value),
       steps: steps,
       redo: parseInt(els.setRedo.value, 10) || 16,
       score_batch: parseInt(els.setScoreBatch.value, 10) || 4,
-      duration: parseInt(els.setDuration.value, 10) || 120
+      duration: parseInt(els.setDuration.value, 10) || 120,
+      diversity: readDiversityFromUi(),
+      tracks_drive: storageUi.drive,
+      tracks_dir: storageUi.tracks_dir
     }
   };
 }
@@ -340,6 +413,335 @@ function postMode(partial) {
     .catch(function () {
       setServerOk(false);
     });
+}
+
+/* ============================ TURBO и разнообразие ============================ */
+
+function clampDiversityCooldown(value) {
+  var n = parseInt(value, 10);
+  if (isNaN(n)) n = 2;
+  return Math.max(0, Math.min(4, n));
+}
+
+function normalizeDiversity(d) {
+  if (!d || typeof d !== 'object') return { enabled: true, cooldown: 2, strict: true };
+  return {
+    enabled: d.enabled !== false,
+    cooldown: clampDiversityCooldown(d.cooldown),
+    strict: d.strict !== false
+  };
+}
+
+function diversityKey(d) {
+  var n = normalizeDiversity(d);
+  return (n.enabled ? '1' : '0') + ':' + n.cooldown + ':' + (n.strict ? '1' : '0');
+}
+
+function readDiversityFromUi() {
+  if (!els.setDivEnabled && !els.setDivCooldown && !els.setDivStrict) {
+    return { enabled: true, cooldown: 2, strict: true };
+  }
+  return {
+    enabled: els.setDivEnabled ? !!els.setDivEnabled.checked : true,
+    cooldown: clampDiversityCooldown(els.setDivCooldown ? els.setDivCooldown.value : 2),
+    strict: els.setDivStrict ? !!els.setDivStrict.checked : true
+  };
+}
+
+function updateDiversityUiState() {
+  var d = readDiversityFromUi();
+  if (els.divCooldownVal) els.divCooldownVal.textContent = String(d.cooldown);
+  if (els.divDisabledNote) els.divDisabledNote.classList.toggle('hidden', d.enabled);
+  if (els.recentNote) els.recentNote.textContent = d.enabled ? '' : 'выключено, чистый случайный выбор';
+  if (els.setDivCooldown) {
+    els.setDivCooldown.disabled = !d.enabled;
+    if (els.setDivCooldown.parentElement) {
+      els.setDivCooldown.parentElement.classList.toggle('is-disabled', !d.enabled);
+    }
+  }
+  if (els.setDivStrict) els.setDivStrict.disabled = !d.enabled;
+}
+
+function applyDiversityToUi(d) {
+  var n = normalizeDiversity(d);
+  if (els.setDivEnabled) els.setDivEnabled.checked = n.enabled;
+  if (els.setDivCooldown) els.setDivCooldown.value = n.cooldown;
+  if (els.setDivStrict) els.setDivStrict.checked = n.strict;
+  updateDiversityUiState();
+}
+
+/* ============================ База треков (диск/папка) ============================ */
+
+function normalizeDriveLetter(d) {
+  if (!d) return '';
+  var s = String(d).trim().toUpperCase();
+  var m = s.match(/^([A-Z]:)/);
+  if (m) return m[1];
+  m = s.match(/^([A-Z])$/);
+  return m ? m[1] + ':' : '';
+}
+
+function formatGiB(v) {
+  var n = parseFloat(v);
+  if (isNaN(n)) return '';
+  if (n >= 100) return Math.round(n).toLocaleString('ru-RU');
+  return (Math.round(n * 10) / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+}
+
+function tracksInfoFromPath(p, fallbackDrive) {
+  var drive = normalizeDriveLetter(fallbackDrive) || 'C:';
+  var folder = 'ACE-Radio-Tracks';
+  if (p) {
+    var s = String(p).trim();
+    var rel = s;
+    var m = s.match(/^([a-zA-Z]:)\\?(.*)$/);
+    if (m) {
+      drive = normalizeDriveLetter(m[1]) || drive;
+      rel = m[2] || '';
+    }
+    rel = rel.replace(/^\\+/, '').replace(/\\+$/, '');
+    if (rel) {
+      var parts = rel.split(/[\\/]+/).filter(function (x) { return !!x; });
+      if (parts.length) folder = parts[parts.length - 1];
+    }
+  }
+  return { drive: drive, folder: folder };
+}
+
+function sanitizeTracksFolder(raw) {
+  var s = (raw === null || raw === undefined) ? '' : String(raw);
+  s = s.trim();
+  // Если вставили полный путь вида E:\Папка — оставляем только имя папки.
+  var m = s.match(/^[a-zA-Z]:\\?(.*)$/);
+  if (m) s = m[1];
+  var parts = s.split(/[\\/]+/).filter(function (x) { return !!x; });
+  s = parts.length ? parts[parts.length - 1] : '';
+  s = s.replace(/[\\\/:\*\?"<>|]/g, '');
+  while (s.indexOf('..') !== -1) s = s.replace('..', '');
+  s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');
+  s = s.slice(0, 80).replace(/[\s.]+$/, '');
+  if (!s) return 'ACE-Radio-Tracks';
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s)) s += '_';
+  return s;
+}
+
+// Источник правды о текущей базе треков — защитно, сверху вниз:
+// state.storage -> mode.settings.tracks_* -> presets.storage -> дефолт C:\ACE-Radio-Tracks.
+function serverStorageInfo() {
+  var st = (state.storage && typeof state.storage === 'object') ? state.storage : null;
+  var settings = (state.mode && state.mode.settings) || {};
+  var presetsSt = state.presetsStorage || (state.presets && state.presets.storage) || null;
+  var tracksDir = '';
+  var drive = '';
+  var free = null;
+  var hasServer = false;
+  if (st && (st.tracks_dir || st.drive)) {
+    tracksDir = st.tracks_dir || '';
+    drive = normalizeDriveLetter(st.drive || tracksInfoFromPath(tracksDir).drive);
+    hasServer = true;
+  } else if (settings.tracks_dir || settings.tracks_drive) {
+    tracksDir = settings.tracks_dir || '';
+    drive = normalizeDriveLetter(settings.tracks_drive || tracksInfoFromPath(tracksDir).drive);
+    hasServer = true;
+  } else if (presetsSt && presetsSt.default_tracks_dir) {
+    tracksDir = presetsSt.default_tracks_dir;
+  } else {
+    tracksDir = 'C:\\ACE-Radio-Tracks';
+  }
+  if (!tracksDir && drive) tracksDir = drive + '\\ACE-Radio-Tracks';
+  var parsed = tracksInfoFromPath(tracksDir, drive);
+  if (!drive) drive = parsed.drive;
+  var altFree = (st && st.free_gib !== undefined && st.free_gib !== null)
+    ? st.free_gib
+    : ((settings.free_gib !== undefined && settings.free_gib !== null)
+      ? settings.free_gib
+      : (state.mode ? state.mode.free_gib : null));
+  var af = parseFloat(altFree);
+  free = isNaN(af) ? null : af;
+  return { tracks_dir: tracksDir, drive: drive, folder: parsed.folder, free_gib: free, has_server: hasServer };
+}
+
+function storageDrivesList() {
+  var sources = [state.storage, state.presetsStorage,
+    state.presets && state.presets.storage,
+    window.RADIO_PRESETS && window.RADIO_PRESETS.storage];
+  var raw = null;
+  for (var i = 0; i < sources.length; i++) {
+    var src = sources[i];
+    if (src && Array.isArray(src.drives) && src.drives.length) { raw = src.drives; break; }
+  }
+  if (!raw) {
+    raw = ['C:', 'E:', 'F:', 'I:', 'T:', 'Z:'].map(function (d) {
+      return { drive: d, root: d + '\\', is_default: d === 'C:' };
+    });
+  }
+  var seen = {};
+  var out = [];
+  raw.forEach(function (d) {
+    if (!d) return;
+    var drive = normalizeDriveLetter(d.drive || d.root || d);
+    if (!drive || seen[drive]) return;
+    seen[drive] = true;
+    var free = parseFloat(d.free_gib);
+    out.push({
+      drive: drive,
+      root: d.root || (drive + '\\'),
+      free_gib: isNaN(free) ? null : free,
+      used_gib: parseFloat(d.used_gib),
+      is_default: !!d.is_default
+    });
+  });
+  return out.length ? out : [{ drive: 'C:', root: 'C:\\', free_gib: null, is_default: true }];
+}
+
+function renderStorageDrives(preferredDrive) {
+  if (!els.setTracksDrive) return;
+  var info = serverStorageInfo();
+  var currentUi = normalizeDriveLetter(els.setTracksDrive.value);
+  var desired = normalizeDriveLetter(preferredDrive)
+    || (state.storageDirty && currentUi)
+    || currentUi
+    || info.drive
+    || 'C:';
+  var drives = storageDrivesList();
+  var sig = drives.map(function (d) {
+    return d.drive + ':' + (d.free_gib === null ? '' : d.free_gib) + ':' + (d.is_default ? '1' : '0');
+  }).join('|');
+  var hasDesired = drives.some(function (d) { return d.drive === desired; });
+  if (sig === state._drivesSig && els.setTracksDrive.options.length && hasDesired) {
+    if (!state.storageDirty) els.setTracksDrive.value = desired;
+    return;
+  }
+  state._drivesSig = sig;
+  els.setTracksDrive.innerHTML = '';
+  drives.forEach(function (d) {
+    var opt = document.createElement('option');
+    opt.value = d.drive;
+    var label = d.drive;
+    var f = formatGiB(d.free_gib);
+    if (f) label += ' — свободно ' + f + ' GiB';
+    if (d.is_default) label += ' (по умолчанию)';
+    opt.textContent = label;
+    opt.title = d.root + 'ACE-Radio-Tracks';
+    els.setTracksDrive.appendChild(opt);
+  });
+  if (!hasDesired) {
+    var extra = document.createElement('option');
+    extra.value = desired;
+    extra.textContent = desired;
+    els.setTracksDrive.appendChild(extra);
+  }
+  els.setTracksDrive.value = desired;
+}
+
+function readStorageFromUi() {
+  var drive = els.setTracksDrive ? normalizeDriveLetter(els.setTracksDrive.value) : '';
+  if (!drive) drive = serverStorageInfo().drive || 'C:';
+  var rawFolder = els.setTracksFolder ? els.setTracksFolder.value : 'ACE-Radio-Tracks';
+  var folder = sanitizeTracksFolder(rawFolder);
+  return { drive: drive, folder: folder, tracks_dir: drive + '\\' + folder };
+}
+
+function updateStoragePreview() {
+  var ui = readStorageFromUi();
+  if (els.storagePreview) els.storagePreview.textContent = ui.tracks_dir;
+  return ui;
+}
+
+function updateStorageCurrentLine(info) {
+  info = info || serverStorageInfo();
+  var txt = 'Сейчас хранится: ' + (info.tracks_dir || (info.drive + '\\ACE-Radio-Tracks'));
+  var f = formatGiB(info.free_gib);
+  if (f) txt += ' · свободно ' + f + ' GiB';
+  if (els.storageCurrent) els.storageCurrent.textContent = txt;
+}
+
+function applyStorageToUi() {
+  var info = serverStorageInfo();
+  renderStorageDrives(info.drive);
+  if (!state.storageDirty) {
+    if (els.setTracksDrive) els.setTracksDrive.value = info.drive;
+    if (els.setTracksFolder) els.setTracksFolder.value = info.folder || 'ACE-Radio-Tracks';
+  }
+  updateStorageCurrentLine(info);
+  updateStoragePreview();
+}
+
+function syncStorageFromServer() {
+  var info = serverStorageInfo();
+  renderStorageDrives(info.drive);
+  updateStorageCurrentLine(info);
+  if (state.storageDirty) {
+    var ui = readStorageFromUi();
+    if (info.tracks_dir && String(info.tracks_dir).toLowerCase() === ui.tracks_dir.toLowerCase()) {
+      state.storageDirty = false;
+      state.lastServerStorageKey = ui.tracks_dir.toLowerCase();
+    }
+    updateStoragePreview();
+    return;
+  }
+  applyStorageToUi();
+}
+
+function scheduleStoragePost() {
+  if (state.storageTimer) clearTimeout(state.storageTimer);
+  state.storageTimer = setTimeout(function () {
+    state.storageTimer = null;
+    var ui = readStorageFromUi();
+    if (els.setTracksFolder) els.setTracksFolder.value = ui.folder;
+    updateStoragePreview();
+    postMode(null).then(function () {
+      // Dirty снимет syncStorageFromServer(), когда сервер подтвердит путь
+      // в следующем state; здесь — внеочередной poll для подтверждения.
+      pollState();
+    });
+  }, 600);
+}
+
+function onStorageUiChange() {
+  state.storageDirty = true;
+  updateStoragePreview();
+  scheduleStoragePost();
+}
+
+function renderTracksBadge() {
+  if (!els.tracksBadge) return;
+  var info = serverStorageInfo();
+  if (!info.has_server) {
+    els.tracksBadge.textContent = '';
+    els.tracksBadge.classList.add('hidden');
+    return;
+  }
+  var counts = cacheCounts();
+  els.tracksBadge.textContent = info.drive + ' · ' + counts.ready + ' готово';
+  els.tracksBadge.title = info.tracks_dir;
+  els.tracksBadge.classList.remove('hidden');
+}
+
+function updateTurboBadge() {
+  if (els.turboBadge) {
+    els.turboBadge.classList.toggle('hidden', !(els.setTurbo && els.setTurbo.checked));
+  }
+}
+
+function updateGenreCount() {
+  if (!els.genreCount) return;
+  var genres = (state.presets && state.presets.genres) || [];
+  els.genreCount.textContent = 'Жанры: ' + genres.length;
+}
+
+function applyGenreFilter() {
+  if (!els.genreList) return;
+  var q = (state.genreFilter || '').trim().toLowerCase();
+  var visibleGenres = 0;
+  Array.prototype.forEach.call(els.genreList.children, function (card) {
+    var search = (card.dataset.search || card.textContent || '').toLowerCase();
+    var show = !q || search.indexOf(q) !== -1;
+    card.classList.toggle('hidden', !show);
+    if (show && card.dataset.genreId) visibleGenres++;
+  });
+  if (els.genreEmpty) els.genreEmpty.classList.toggle('hidden', visibleGenres !== 0);
+  updateGenreCount();
 }
 
 /* ============================ Пилюли целей и языков ============================ */
@@ -389,7 +791,7 @@ function syncModeUi() {
   if (!state.settingsDirty && state.mode.settings) {
     var s = state.mode.settings;
     if (typeof s.seed === 'number') els.setSeed.value = s.seed;
-    if (s.sampler) els.setSampler.value = s.sampler;
+    if (s.sampler) els.setSampler.value = normalizeSamplerValue(s.sampler);
     if (typeof s.steps === 'number') els.setSteps.value = s.steps;
     if (typeof s.redo === 'number') els.setRedo.value = s.redo;
     if (typeof s.score_batch === 'number') els.setScoreBatch.value = s.score_batch;
@@ -398,6 +800,29 @@ function syncModeUi() {
   if (typeof state.mode.buffer === 'number' && !state.settingsDirty) {
     els.setBuffer.value = state.mode.buffer;
   }
+  // TURBO: подтягиваем с сервера, но не затираем свежее переключение пользователя.
+  if (typeof state.mode.turbo === 'boolean' && els.setTurbo) {
+    var serverTurbo = state.mode.turbo;
+    if (!state.turboDirty && state.lastServerTurbo !== serverTurbo) {
+      els.setTurbo.checked = serverTurbo;
+    }
+    if (serverTurbo === !!els.setTurbo.checked) state.turboDirty = false;
+    state.lastServerTurbo = serverTurbo;
+  }
+  updateTurboBadge();
+  // Разнообразие: применяем только если сервер реально прислал settings.diversity.
+  var serverSettings = state.mode.settings || {};
+  if (serverSettings.diversity && typeof serverSettings.diversity === 'object') {
+    var serverDiversity = normalizeDiversity(serverSettings.diversity);
+    var serverDiversityKey = diversityKey(serverDiversity);
+    if (!state.diversityDirty && state.lastServerDiversityKey !== serverDiversityKey) {
+      applyDiversityToUi(serverDiversity);
+    }
+    if (serverDiversityKey === diversityKey(readDiversityFromUi())) state.diversityDirty = false;
+    state.lastServerDiversityKey = serverDiversityKey;
+  }
+  updateDiversityUiState();
+  syncStorageFromServer();
 }
 
 /* ============================ Карточки жанров ============================ */
@@ -409,6 +834,7 @@ function renderGenreCards() {
   allCard.type = 'button';
   allCard.className = 'genre-card';
   allCard.dataset.genreId = '';
+  allCard.dataset.search = 'все жанры все следовать цели эфира';
   allCard.innerHTML =
     '<div class="genre-name">🌐 Все жанры</div>' +
     '<div class="genre-sub">следовать цели эфира</div>';
@@ -422,6 +848,7 @@ function renderGenreCards() {
     card.type = 'button';
     card.className = 'genre-card';
     card.dataset.genreId = g.id;
+    card.dataset.search = ((g.label || '') + ' ' + (g.id || '')).toLowerCase();
     card.innerHTML =
       '<div class="genre-name">' + escapeHtml(g.icon || '') + ' ' + escapeHtml(g.label) + '<span class="genre-now hidden"></span></div>' +
       '<div class="genre-sub" data-sub>—</div>';
@@ -431,6 +858,8 @@ function renderGenreCards() {
     els.genreList.appendChild(card);
   });
 
+  updateGenreCount();
+  applyGenreFilter();
   renderGenreCardsActive();
 }
 
@@ -546,6 +975,193 @@ function renderGenNotice() {
     els.genNotice.classList.add('hidden');
     els.genNotice.textContent = '';
   }
+}
+
+/* ============================ Панель кэша эфира ============================ */
+
+function cacheCounts() {
+  var c = state.cache || {};
+  return {
+    ready: typeof c.ready_count === 'number' ? c.ready_count : state.ready.length,
+    generating: typeof c.generating_count === 'number' ? c.generating_count : (state.generating ? 1 : 0),
+    buffer: typeof c.buffer_target === 'number' ? c.buffer_target :
+      (state.mode && typeof state.mode.buffer === 'number' ? state.mode.buffer : 2)
+  };
+}
+
+function trackById(id) {
+  if (!id) return null;
+  if (state.nowPlaying && state.nowPlaying.id === id) return state.nowPlaying;
+  var i;
+  for (i = 0; i < state.ready.length; i++) {
+    if (state.ready[i] && state.ready[i].id === id) return state.ready[i];
+  }
+  if (state.generating && state.generating.id === id) return state.generating;
+  for (i = 0; i < state.history.length; i++) {
+    if (state.history[i] && state.history[i].id === id) return state.history[i];
+  }
+  return null;
+}
+
+function renderPoolBadges() {
+  if (!els.cachePools) return;
+  els.cachePools.innerHTML = '';
+  var pools = Array.isArray(state.pools) ? state.pools : [];
+  if (pools.length) {
+    pools.forEach(function (p) {
+      if (!p) return;
+      var busy = typeof p.busy === 'boolean' ? p.busy : !!p.current_track_id;
+      var track = busy ? trackById(p.current_track_id) : null;
+      if (busy && !track && state.generating &&
+          (p.current_track_id === state.generating.id || p.current_track_id === state.generating.pool_id)) {
+        track = state.generating;
+      }
+      var nameParts = [];
+      if (p.label) nameParts.push(p.label);
+      if (p.port) nameParts.push(p.port);
+      var name = nameParts.length ? nameParts.join(' · ') : (p.id || 'GPU');
+      var badge = document.createElement('span');
+      badge.className = 'pool-badge ' + (busy ? 'is-busy' : 'is-free');
+      badge.textContent = name + (busy
+        ? ' — генерирует: ' + ((track && track.title) || 'трек')
+        : ' — свободна');
+      if (p.id) badge.title = String(p.id);
+      els.cachePools.appendChild(badge);
+    });
+    return;
+  }
+  var gen = state.generating;
+  var fallbackName = state.backend ||
+    (gen && (gen.pool_label || gen.backend || gen.pool_id)) ||
+    (state.nowPlaying && (state.nowPlaying.pool_label || state.nowPlaying.backend || state.nowPlaying.pool_id)) ||
+    'GPU';
+  var fallback = document.createElement('span');
+  fallback.className = 'pool-badge ' + (gen ? 'is-busy' : 'is-free');
+  fallback.textContent = fallbackName + (gen
+    ? ' — генерирует: ' + ((gen && gen.title) || 'трек')
+    : ' — свободна');
+  els.cachePools.appendChild(fallback);
+}
+
+function renderCacheReadyList() {
+  if (!els.cacheReady) return;
+  els.cacheReady.innerHTML = '';
+  var list = [];
+  (state.ready || []).forEach(function (t) {
+    if (t && (!state.nowPlaying || t.id !== state.nowPlaying.id)) list.push(t);
+  });
+  list.forEach(function (t, i) {
+    var li = document.createElement('li');
+    li.className = 'cache-row' + (i === 0 ? ' is-next' : '');
+    var num = document.createElement('span');
+    num.className = 'cache-num';
+    num.textContent = String(i + 1);
+    var texts = document.createElement('div');
+    texts.className = 'cache-texts';
+    var title = document.createElement('div');
+    title.className = 'cache-title';
+    title.textContent = t.title || 'Без названия';
+    var meta = document.createElement('div');
+    meta.className = 'cache-meta';
+    var g = genreById(t.genre_id);
+    var glabel = t.genre_label || (g ? g.label : t.genre_id || '—');
+    var parts = [glabel];
+    if (t.duration_sec) parts.push(fmtTime(t.duration_sec));
+    if (t.pool_label) parts.push(t.pool_label);
+    meta.textContent = parts.join(' · ');
+    texts.appendChild(title);
+    texts.appendChild(meta);
+    var status = document.createElement('span');
+    status.className = 'cache-status';
+    status.textContent = i === 0 ? 'Следующий · готово' : 'готово';
+    li.appendChild(num);
+    li.appendChild(texts);
+    li.appendChild(status);
+    els.cacheReady.appendChild(li);
+  });
+  if (els.cacheReadyEmpty) els.cacheReadyEmpty.classList.toggle('hidden', list.length > 0);
+}
+
+function renderCacheGenerating() {
+  if (!els.cacheGenerating) return;
+  var g = state.generating;
+  if (!g) {
+    els.cacheGenerating.classList.add('hidden');
+    return;
+  }
+  els.cacheGenerating.classList.remove('hidden');
+  if (els.cacheGenTitle) els.cacheGenTitle.textContent = g.title || 'Генерация…';
+  var genre = genreById(g.genre_id);
+  var glabel = g.genre_label || (genre ? genre.label : g.genre_id || '—');
+  var parts = [glabel];
+  if (g.lang) parts.push(langLabel(g.lang));
+  if (g.pool_label) parts.push(g.pool_label);
+  else if (g.pool_id) parts.push(g.pool_id);
+  if (els.cacheGenMeta) els.cacheGenMeta.textContent = parts.join(' · ');
+  var p = (g.progress && typeof g.progress === 'object') ? g.progress : null;
+  var current = p && typeof p.current === 'number' ? p.current : null;
+  var total = p && typeof p.total === 'number' ? p.total : null;
+  var pct = (current !== null && total !== null && total > 0)
+    ? Math.max(0, Math.min(100, Math.round(current / total * 100)))
+    : null;
+  var progressParts = [];
+  if (p) {
+    var label = p.label || p.stage;
+    if (label !== undefined && label !== null && label !== '') progressParts.push(String(label));
+    if (current !== null && total !== null) progressParts.push(current + ' / ' + total);
+    else if (current !== null) progressParts.push(String(current));
+    if (pct !== null) progressParts.push(pct + '%');
+  }
+  if (els.cacheGenBar) {
+    els.cacheGenBar.classList.toggle('is-indeterminate', pct === null);
+    els.cacheGenBar.style.width = pct === null ? '' : pct + '%';
+  }
+  if (els.cacheGenProgress) {
+    els.cacheGenProgress.textContent = progressParts.length ? progressParts.join(' · ') : 'Генерация…';
+  }
+}
+
+function renderRecentChips() {
+  if (!els.recentChips) return;
+  els.recentChips.innerHTML = '';
+  var played = [];
+  (state.history || []).forEach(function (t) {
+    if (t && t.status !== 'failed') played.push(t);
+  });
+  if (state.nowPlaying && !played.some(function (t) { return t.id === state.nowPlaying.id; })) {
+    played.push(state.nowPlaying);
+  }
+  var recent = played.slice(-6);
+  if (!recent.length) {
+    var empty = document.createElement('span');
+    empty.className = 'recent-empty';
+    empty.textContent = 'Пока ничего не играло';
+    els.recentChips.appendChild(empty);
+    return;
+  }
+  recent.forEach(function (t) {
+    var chip = document.createElement('span');
+    chip.className = 'recent-chip';
+    var g = genreById(t.genre_id);
+    var glabel = t.genre_label || (g ? g.label : t.genre_id || '—');
+    chip.textContent = glabel + ' · ' + (t.lang ? langLabel(t.lang) : '—');
+    if (t.title) chip.title = t.title;
+    els.recentChips.appendChild(chip);
+  });
+}
+
+function renderCachePanel() {
+  var counts = cacheCounts();
+  if (els.cacheSummary) {
+    els.cacheSummary.textContent =
+      'Готово: ' + counts.ready + ' · Генерируется: ' + counts.generating +
+      ' · Надо вперёд: ' + counts.buffer;
+  }
+  renderPoolBadges();
+  renderTracksBadge();
+  renderCacheReadyList();
+  renderCacheGenerating();
+  renderRecentChips();
 }
 
 /* ============================ Плеер: аудио ============================ */
@@ -1237,6 +1853,60 @@ els.generateBtn.addEventListener('click', function () {
   });
 });
 
+if (els.setTurbo) {
+  els.setTurbo.addEventListener('change', function () {
+    state.turboDirty = true;
+    updateTurboBadge();
+    postMode({ turbo: !!els.setTurbo.checked }).then(function () {
+      state.turboDirty = false;
+    });
+  });
+}
+
+function onDiversityChange() {
+  state.diversityDirty = true;
+  updateDiversityUiState();
+  postMode(null).then(function () {
+    state.diversityDirty = false;
+  });
+}
+
+if (els.setTracksDrive) {
+  els.setTracksDrive.addEventListener('change', function () { onStorageUiChange(); });
+}
+if (els.setTracksFolder) {
+  els.setTracksFolder.addEventListener('input', function () {
+    state.storageDirty = true;
+    updateStoragePreview();
+    scheduleStoragePost();
+  });
+  els.setTracksFolder.addEventListener('change', function () {
+    els.setTracksFolder.value = sanitizeTracksFolder(els.setTracksFolder.value);
+    onStorageUiChange();
+  });
+  els.setTracksFolder.addEventListener('blur', function () {
+    els.setTracksFolder.value = sanitizeTracksFolder(els.setTracksFolder.value);
+    updateStoragePreview();
+  });
+}
+
+if (els.setDivEnabled) els.setDivEnabled.addEventListener('change', onDiversityChange);
+if (els.setDivStrict) els.setDivStrict.addEventListener('change', onDiversityChange);
+if (els.setDivCooldown) {
+  els.setDivCooldown.addEventListener('input', function () {
+    state.diversityDirty = true;
+    updateDiversityUiState();
+  });
+  els.setDivCooldown.addEventListener('change', onDiversityChange);
+}
+
+if (els.genreSearch) {
+  els.genreSearch.addEventListener('input', function () {
+    state.genreFilter = els.genreSearch.value;
+    applyGenreFilter();
+  });
+}
+
 /* ============================ События аудио ============================ */
 
 els.player.addEventListener('play', function () {
@@ -1272,6 +1942,7 @@ function init() {
   renderEqPresets();
   renderEqSliders();
   syncEqUi();
+  applyStorageToUi();
 
   els.player.volume = parseFloat(els.vol.value) || 0.8;
   els.coverArt.style.background = coverGradient('ace-radio-empty');

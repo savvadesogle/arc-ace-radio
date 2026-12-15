@@ -43,6 +43,7 @@
             <div id="trackSub" class="track-sub">подключаемся к серверу радио</div>
           </div>
           <span id="statusChip" class="status-chip hidden"></span>
+          <span id="turboBadge" class="turbo-badge hidden" title="TURBO: каждая видеокарта генерирует свой трек">TURBO ×2 GPU</span>
         </div>
 
         <canvas id="waveCanvas" class="wave" aria-label="Волна трека. Клик — перемотка."></canvas>
@@ -85,6 +86,33 @@
         </div>
       </div>
 
+      <section id="cachePanel" class="card cache-card" aria-label="Кэш эфира">
+        <div class="cache-head">
+          <h3>Кэш эфира</h3>
+          <span id="cacheSummary" class="cache-summary">Готово: 0 · Генерируется: 0 · Надо вперёд: 2</span>
+          <span id="tracksBadge" class="pool-badge tracks-badge hidden" title="База треков"></span>
+        </div>
+        <div id="cachePools" class="cache-pools"></div>
+        <ol id="cacheReady" class="cache-ready"></ol>
+        <p id="cacheReadyEmpty" class="muted cache-empty">Готовых следующих треков пока нет.</p>
+        <div id="cacheGenerating" class="cache-gen hidden">
+          <div class="cache-gen-head">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="cacheGenTitle" class="cache-gen-title">Генерация…</span>
+          </div>
+          <div id="cacheGenMeta" class="cache-gen-meta"></div>
+          <div class="progress-track"><div id="cacheGenBar" class="progress-fill"></div></div>
+          <div id="cacheGenProgress" class="cache-gen-progress"></div>
+        </div>
+        <div class="recent-block">
+          <div class="recent-head">
+            <span>Недавно играло:</span>
+            <span id="recentNote" class="recent-note"></span>
+          </div>
+          <div id="recentChips" class="recent-chips"></div>
+        </div>
+      </section>
+
       <details id="settingsPanel" class="card settings-card">
         <summary>Расширенные настройки</summary>
         <div class="settings-grid">
@@ -103,9 +131,9 @@
           <label class="field">
             <span>Солвер DiT</span>
             <select id="setSampler">
-              <option value="AB3" selected>AB3</option>
-              <option value="Midpoint">Midpoint</option>
-              <option value="Euler16">Euler16</option>
+              <option value="ab3" selected>AB3</option>
+              <option value="midpoint">Midpoint</option>
+              <option value="euler16">Euler16</option>
             </select>
           </label>
           <label class="field">
@@ -137,9 +165,61 @@
             </select>
           </label>
         </div>
+
+        <div class="div-block">
+          <label class="check-field">
+            <input id="setTurbo" type="checkbox">
+            <span>TURBO — обе видеокарты</span>
+          </label>
+          <p class="hint">
+            Каждый GPU генерирует свой трек; освободился — сразу следующий.
+          </p>
+        </div>
+
+        <div class="div-block">
+          <h4>Разнообразие эфира</h4>
+          <label class="check-field">
+            <input id="setDivEnabled" type="checkbox" checked>
+            <span>Анти-повторы включены</span>
+          </label>
+          <label class="field div-cooldown-field">
+            <span>Пауза между повторами одного жанра (0–4): <strong id="divCooldownVal">2</strong></span>
+            <input id="setDivCooldown" type="range" min="0" max="4" step="1" value="2" aria-label="Cooldown жанра, треков">
+          </label>
+          <p class="hint">
+            Сколько треков жанр «остывает» после игры, прежде чем может повториться:
+            0 — без паузы, 2 — рекомендуемая пауза, 4 — длинные паузы между повторами.
+          </p>
+          <label class="check-field">
+            <input id="setDivStrict" type="checkbox" checked>
+            <span>Строгий режим (жёсткие запреты повторов)</span>
+          </label>
+          <p id="divDisabledNote" class="div-note hidden">Разнообразие выключено, чистый случайный выбор</p>
+        </div>
+
+        <div class="div-block storage-block">
+          <h4>База треков (диск)</h4>
+          <label class="field">
+            <span>Диск</span>
+            <select id="setTracksDrive" aria-label="Диск базы треков"></select>
+          </label>
+          <p id="storageCurrent" class="storage-current">Сейчас хранится: C:\ACE-Radio-Tracks</p>
+          <label class="field storage-folder">
+            <span>Папка на диске</span>
+            <input id="setTracksFolder" type="text" value="ACE-Radio-Tracks" autocomplete="off" spellcheck="false" aria-label="Папка базы треков на выбранном диске">
+          </label>
+          <p class="storage-preview">Итоговый путь: <strong id="storagePreview">C:\ACE-Radio-Tracks</strong></p>
+          <p class="hint">
+            Сюда сервер будет складывать готовые треки. Имя папки — одна папка в корне выбранного диска;
+            недопустимые символы Windows и «..» отрезаются автоматически. Смена диска применится сама,
+            через паузу после выбора.
+          </p>
+        </div>
+
         <p class="hint">
           «Треков вперёд» — сколько готовых песен сервер держит в запасе. Генерация на бэкенде идёт
-          по одной (параллельность = 1), запас просто заранее сглаживает паузы между треками.
+          по одной (параллельность = 1), в TURBO — по одной на каждой карте; запас заранее сглаживает
+          паузы между треками.
         </p>
         <button id="generateBtn" class="primary-btn" type="button">Сгенерировать</button>
       </details>
@@ -153,7 +233,13 @@
     </section>
 
     <aside class="genres-col">
+      <div class="genres-head">
+        <h3>Жанры</h3>
+        <span id="genreCount" class="genre-count">Жанры: 28</span>
+      </div>
+      <input id="genreSearch" class="genre-search" type="search" placeholder="Поиск жанра…" aria-label="Поиск жанра по названию">
       <div id="genreList" class="genre-list" aria-label="Жанры"></div>
+      <p id="genreEmpty" class="muted hidden">Ничего не найдено — попробуйте другое название.</p>
     </aside>
   </main>
 

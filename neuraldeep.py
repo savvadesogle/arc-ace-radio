@@ -3,7 +3,7 @@
 Contract
 --------
 generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_en,
-              lang, vocal_gender=None) -> {
+              lang, vocal_gender=None, duration_sec=None, bpm_hint=None) -> {
     "title": str,
     "caption": str,          # English ACE Music Flash style tags (comma list)
     "lyrics": str,           # structured lyrics, "" for instrumental
@@ -45,9 +45,36 @@ CHAT_URL = BASE_URL + "/chat/completions"
 # Cheapest/fastest free-tier model per docs (no reasoning tokens).
 MODEL = os.environ.get("NEURALDEEP_MODEL", "qwen4-35b-a3b-noreason")
 TIMEOUT = float(os.environ.get("NEURALDEEP_TIMEOUT", "45"))
-MAX_TOKENS = 1100          # idea + caption + short ~2-3 min lyrics; easy on free quota
+MAX_TOKENS = 1100          # base/floor budget (60s bucket); longer durations scale up via _max_tokens_for_duration
 MAX_ATTEMPTS = 3           # initial + 2 retries on 429/5xx/network errors
 BACKOFF = (1.0, 3.0)       # seconds between attempts (last value reused)
+
+
+def _coerce_positive_number(value) -> float | None:
+    """float(value) if it parses to a positive number, else None (None/invalid-safe)."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _max_tokens_for_duration(duration_sec=None) -> int:
+    """Duration-aware idea budget: 60s:1100 90s:1300 120s:1600 150s:1900 180s:2200 >180s:3000."""
+    d = _coerce_positive_number(duration_sec)
+    if d is None:
+        return MAX_TOKENS
+    if d <= 60:
+        return 1100
+    if d <= 90:
+        return 1300
+    if d <= 120:
+        return 1600
+    if d <= 150:
+        return 1900
+    if d <= 180:
+        return 2200
+    return 3000
 
 
 class NeuralDeepError(RuntimeError):
@@ -100,7 +127,7 @@ def _goal_hint(goal_id: str) -> tuple[str, str]:
 
 def _vocal_desc(lang: str, vocal_gender: str | None) -> str:
     if lang == "instrumental":
-        return "instrumental, no vocals, no singing"
+        return "instrumental, no vocals"
     gender = (vocal_gender or "").strip().lower()
     if gender.startswith("f"):
         return "female English vocals, breathy" if lang == "en" else "female Russian vocals, breathy"
@@ -113,47 +140,131 @@ _SYSTEM = (
     "You generate song ideas for an AI music radio. "
     "Reply with ONE JSON object only, no markdown fences, no commentary. "
     'Schema: {"title": string, "caption": string, "lyrics": string}. '
-    "caption: a single-line English comma-separated style tag list for a music generator: "
-    "genre in English, instruments, mood/energy, tempo hint, vocal description. "
+    "caption: ONE single-line English comma-separated hybrid tag+clause list, "
+    "220-380 characters for vocal songs (150-280 for instrumental), no markdown. "
+    "Fill the slots in this order: "
+    "(1) subgenre + era-by-sound (describe the era by its sound, never name artists), "
+    "(2) groove engine (how drums/bass play: shuffle, swing, half-time, four-on-the-floor, syncopation), "
+    "(3) 3-5 carrier instruments each with a role (carries/answers/swells/drops out; a colour "
+    "instrument gets a section scope like 'only in the final chorus'), "
+    "(4) exactly ONE vocal slot: language + gender/register + manner + behaviour "
+    "(e.g. 'female Russian alto, breathy intimate verses, belted open chorus'), "
+    "(5) mood WITH its audible mechanism (e.g. 'tender: minor-key piano, breathy alto, half-time drums') "
+    "-- never bare generic praise: no unsupported 'beautiful/amazing/emotional/epic/cinematic/powerful/soaring'; "
+    "at most one such word and only when a concrete mechanism in the caption justifies it, "
+    "(6) one arrangement arc clause (start -> turn -> end), "
+    "(7) exactly one production cue (e.g. 'warm tape saturation, dry close vocal'). "
+    "Optional: end with ONE tempo number only if a BPM hint is given in the user prompt, "
+    "and then exactly that number, at most once. "
+    "No negative lists: never write 'no singing', 'no rap', 'no autotune' etc.; the ONLY allowed "
+    "negation is 'instrumental, no vocals' for instrumental tracks, which then contain no vocal words at all. "
     "lyrics (vocal songs only): structured with [Intro], [Verse], [Chorus], [Bridge], [Outro] "
-    "tags on their own lines, strictly in the target language, compact: 1 short intro quatrain, "
-    "verse 8 lines, chorus 4-6 lines, bridge 4 lines, outro 2 lines (about a 2-3 minute song). "
-    "No explanations inside lyrics. title: short song title in the language of the lyrics "
+    "tags on their own lines, strictly in the target language. "
+    "Write the chorus ONCE in full and repeat it VERBATIM (identical words and line breaks) at every "
+    "return -- never write a variant chorus. Keep lines short and singable (see the duration budgets "
+    "in the user prompt); normal capitalisation, minimal punctuation, no explanations or meta/genre "
+    "words inside sung lines. title: short song title in the language of the lyrics "
     "(English for instrumental)."
 )
 
 
+def _duration_budget_note(duration_sec, lang: str) -> str:
+    """Duration-aware structure/syllable budget line for the user prompt (research 03 S12)."""
+    if lang == "instrumental":
+        return ""
+    d = _coerce_positive_number(duration_sec)
+    if d is None or d > 135:
+        # Default/unknown duration follows the compact ~2-3 minute (120s) form.
+        bucket = "120 s" if d is None or d <= 135 else None
+    else:
+        bucket = None
+    if bucket is None:
+        if d <= 70:
+            bucket = "60 s"
+        elif d <= 105:
+            bucket = "90 s"
+        elif d <= 165:
+            bucket = "150 s"
+        elif d <= 210:
+            bucket = "180 s"
+        else:
+            bucket = "240 s"
+    table = {
+        "60 s": ("Intro(tag) Verse8 Pre4 Chorus4-6 Outro2", "14-18 written lines", "120-160", "130-175"),
+        "90 s": ("Intro2 Verse8 Pre4 Chorus4-6 Outro2", "20-26 written lines", "185-250", "200-270"),
+        "120 s": ("Intro Verse8 Pre4 Chorus Verse(4-8 short) Chorus Outro", "32-42 written lines", "290-390", "320-430"),
+        "150 s": ("Intro Verse8 Pre4 Chorus Verse8 Chorus Bridge4 FinalChorus Outro", "38-50 written lines", "350-465", "385-515"),
+        "180 s": ("Intro Verse8 Pre4 Chorus Verse8 Chorus Bridge4 FinalChorus Outro (+1 tag-only break)", "44-58 written lines", "410-540", "450-600"),
+        "240 s": ("180 s form + extra Verse or 2nd bridge, chorus x3", "58-74 written lines", "550-720", "600-800"),
+    }
+    structure, lines_note, ru_syll, en_syll = table[bucket]
+    if lang == "ru":
+        per_line = ("RU lines: count syllables by vowels; verse 7-9 syllables/line (5-6 words), "
+                    "chorus <=9 syllables/line (4-5 words) and the shortest section; "
+                    "stressed open-vowel line endings; no 3+ consonant clusters in hooks; "
+                    "one consistent yo-spelling.")
+        total = f"Total RU syllables: {ru_syll}."
+    elif lang == "en":
+        per_line = ("EN lines: verse 7-10 syllables/line, chorus 5-10 (short last line) and the "
+                    "shortest section; stressed syllables on beats; no numbers or heteronyms in hooks.")
+        total = f"Total EN syllables: {en_syll}."
+    else:
+        return ""
+    return (f"Duration ~{bucket}: write EXACTLY this structure: {structure} ({lines_note}). "
+            f"{total} {per_line} Lines inside a section within +-2 syllables of each other. "
+            "Repeat the chorus VERBATIM (identical words and line breaks) at every return.")
+
+
 def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
-                 vocal_gender: str | None, goal_id: str) -> str:
+                 vocal_gender: str | None, goal_id: str,
+                 duration_sec=None, bpm_hint=None) -> str:
     mood, tempo = _goal_hint(goal_id)
     vocal = _vocal_desc(lang, vocal_gender)
+    bpm = _coerce_positive_number(bpm_hint)
+    if bpm is not None:
+        bpm_text = format(bpm, "g")
+        tempo_clean = re.sub(r",?\s*\d+(?:\.\d+)?\s*BPM", "", tempo).strip().rstrip(",")
+        tempo_part = f"{tempo_clean}, {bpm_text} BPM" if tempo_clean else f"{bpm_text} BPM"
+        bpm_line = (f"BPM hint: {bpm_text} BPM - mention this tempo number at most once "
+                    "in caption, never any other BPM/tempo number.")
+    else:
+        tempo_part = tempo
+        bpm_line = ("No BPM hint: if you put a tempo number in caption use only the goal "
+                    "tempo above, at most once.")
     if lang == "ru":
         lang_line = "Lyrics language: Russian only (every line in Russian)."
     elif lang == "en":
         lang_line = "Lyrics language: English only (every line in English)."
     else:
         lang_line = 'No lyrics: set "lyrics" to an empty string (instrumental track).'
-    return "\n".join([
-        f"Goal: {goal_label} ({mood}; {tempo}).",
+    lines = [
+        f"Goal: {goal_label} ({mood}; {tempo_part}).",
         f"Genre: {genre_label_en} ({vocal}).",
         lang_line,
-        'Return JSON: {"title": ..., "caption": "English tags only", "lyrics": ...}.',
-    ])
+        bpm_line,
+    ]
+    note = _duration_budget_note(duration_sec, lang)
+    if note:
+        lines.append(note)
+    lines.append('Return JSON: {"title": ..., "caption": "English tags only", "lyrics": ...}.')
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- HTTP
 def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: str,
-               lang: str, vocal_gender: str | None) -> dict:
+               lang: str, vocal_gender: str | None,
+               duration_sec=None, bpm_hint=None) -> dict:
     body = {
         "model": MODEL,
         "messages": [
             {"role": "system", "content": _SYSTEM},
             {"role": "user", "content": _user_prompt(
                 goal_label=goal_label, genre_label_en=genre_label_en, lang=lang,
-                vocal_gender=vocal_gender, goal_id=goal_id)},
+                vocal_gender=vocal_gender, goal_id=goal_id,
+                duration_sec=duration_sec, bpm_hint=bpm_hint)},
         ],
         "temperature": 0.85,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": _max_tokens_for_duration(duration_sec),
     }
     data = json.dumps(body).encode("utf-8")
     last_error: Exception | None = None
@@ -395,7 +506,7 @@ def _genre_key(genre_id: str, genre_label_en: str, genre_label_ru: str) -> str:
     return "general"
 
 
-def _fallback_lyrics(lang: str, key: str, rng: random.Random) -> str:
+def _fallback_lyrics(lang: str, key: str, rng: random.Random, duration_sec=None) -> str:
     if lang == "instrumental":
         return ""
     lines = (_LINES_RU if lang == "ru" else _LINES_EN)
@@ -408,13 +519,20 @@ def _fallback_lyrics(lang: str, key: str, rng: random.Random) -> str:
     bridge = (pool + general)[:4]
     # Hook title line is handled by caller-independent generic closing lines.
     outro = (general[:2]) if lang == "en" else (general[:2])
-    return "\n".join([
+    d = _coerce_positive_number(duration_sec)
+    sections = [
         "[Intro]", *(verse[:2]),
         "", "[Verse]", *verse,
         "", "[Chorus]", *chorus,
+    ]
+    if d is not None and d > 120:
+        # Long form: repeat the chorus block verbatim a second time (same lines).
+        sections += ["", "[Chorus]", *chorus]
+    sections += [
         "", "[Bridge]", *bridge,
         "", "[Outro]", *outro,
-    ])
+    ]
+    return "\n".join(sections)
 
 
 def generate_fallback(*, goal_id, goal_label, genre_id, genre_label_ru,

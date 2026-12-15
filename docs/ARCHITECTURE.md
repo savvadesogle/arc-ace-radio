@@ -22,21 +22,21 @@ flowchart LR
 
     subgraph RadioServer["radio server.py (127.0.0.1:23800)<br/>stdlib ThreadingHTTPServer + продюсер"]
         HTTP["HTTP-обработчик<br/>статика, /api/presets, /api/radio/state,<br/>POST /api/radio/mode, POST /api/radio/played,<br/>/audio/&lt;id&gt;.wav (Range), прокси /api/ace/*"]
-        Producer["Продюсер ahead-of-playback<br/>ready-очередь = buffer (default 3), concurrency=1<br/>добирает треки по played"]
-        Tracks[("tracks/<br/>&lt;id&gt;.wav готовых треков")]
+        Producer["Продюсер + Dispatcher ahead-of-playback<br/>claim без дублей по пулам<br/>buffer = сумма по пулам, добирает по played"]
+        Tracks[("settings.tracks_dir/&lt;id&gt;.wav<br/>дефолт &lt;ace-radio&gt;/tracks")]
     end
 
     subgraph NeuralDeep["NeuralDeep API (только для этого приложения)"]
         ND["POST https://api.neuraldeep.ru/v1/chat/completions<br/>модель qwen4-35b-a3b-noreason<br/>title + caption + lyrics (JSON)"]
     end
 
-    subgraph AceMusic["AceMusic 127.0.0.1:23765"]
+    subgraph AceMusic["AceMusic: primary 23765 (external) + secondary 23766 (managed, TURBO)"]
         AceAPI["POST /api/sessions<br/>events polling<br/>GET /api/sessions/{id}/wav"]
     end
 
-    subgraph GPU["GPU: вторая Intel Arc A770 (Vulkan1 == xpu:0, карта ...0500)"]
-        LM["LM (llama.cpp, Q4_K_M GGUF)<br/>GGML_VK_VISIBLE_DEVICES=1"]
-        DiT["DiT / audio-движок<br/>--audio-device xpu:0"]
+    subgraph GPU["GPU: две Intel Arc A770 (инвариант карт, см. §2)"]
+        Card0500["…0500 = Vulkan1 = xpu:0 (без монитора)<br/>primary 23765: GGML_VK_VISIBLE_DEVICES=1 + --audio-device xpu:0"]
+        Card8500["…8500 = Vulkan0 = xpu:1 (монитор)<br/>secondary 23766 (только TURBO): GGML_VK_VISIBLE_DEVICES=0 + --audio-device xpu:1"]
     end
 
     UI --> HTTP
@@ -44,8 +44,8 @@ flowchart LR
     HTTP --> Producer
     Producer -->|идея: generate_idea()| ND
     Producer -->|сессия генерации| AceAPI
-    AceAPI --> LM
-    AceAPI --> DiT
+    AceAPI --> Card0500
+    AceAPI -.->|только turbo=true| Card8500
     Producer -->|готовый WAV| Tracks
     Tracks --> HTTP
     HTTP -.->|прокси /api/ace/*| AceAPI
@@ -60,9 +60,20 @@ flowchart LR
 |---|---|---|
 | Браузер (фронт) | `http://127.0.0.1:23800/` | Единственная точка входа пользователя. Открывать страницу нужно именно с порта 23800 (см. [TROUBLESHOOTING.md](TROUBLESHOOTING.md)). |
 | radio `server.py` | `127.0.0.1:23800` | Раздаёт фронт, отдаёт состояние эфира и WAV, проксирует AceMusic, держит продюсера генерации. Реализация — только stdlib: `http.server.ThreadingHTTPServer`. |
-| AceMusic | `127.0.0.1:23765` | Локальный генератор музыки: сессии, события, готовый WAV. |
+| AceMusic primary (external) | `127.0.0.1:23765` | Локальный генератор музыки: сессии, события, готовый WAV. **Внешний, всегда**: радио его не стартует и никогда не останавливает/не убивает. Пара устройств: `GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0` (карта …0500, без монитора). |
+| AceMusic secondary (managed, TURBO) | `127.0.0.1:23766` | Второй пул только при `turbo=true`: радио само спавнит managed-процесс и само останавливает его при `turbo=false`. Пара устройств: `GGML_VK_VISIBLE_DEVICES=0` + `--audio-device xpu:1` (мониторная карта …8500). В single-режиме (`turbo=false`) порт 23766 свободен, вторая VRAM пуста (~0). |
 | NeuralDeep API | `https://api.neuraldeep.ru/v1` | Внешний облачный API идей/текстов песен. Используется **только** приложением ace-radio. |
-| GPU (вторая A770) | Vulkan1 == `xpu:0` | И LM, и аудио-движок AceMusic работают на одной физической второй карте `...0500`. Первая карта (Vulkan0 == `xpu:1`, `...8500`) — мониторная, радио её не занимает. |
+| GPU (две A770) | см. инвариант ниже | Одна физическая карта = одна пара (Vulkan-индекс для LM, XPU-индекс для аудио). Путать индексы нельзя — см. TROUBLESHOOTING «Не та карта». |
+
+**Инвариант карт (финальный контракт, по UUID):**
+
+- `…8500` = **Vulkan0 = xpu:1** — карта с монитором.
+- `…0500` = **Vulkan1 = xpu:0** — карта без монитора.
+
+Пары пулов следуют из него жёстко:
+
+- **23765 (primary): `GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0`** → карта …0500.
+- **23766 (secondary, TURBO): `GGML_VK_VISIBLE_DEVICES=0` + `--audio-device xpu:1`** → карта …8500.
 
 Оба локальных сервера слушают только loopback (`127.0.0.1`) и наружу
 не торчат.
@@ -88,11 +99,16 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 
 Следствия:
 
-- **concurrency = 1 на бэкенде.** Генерация идёт строго по одной:
-  одна GPU, одна сессия AceMusic за раз. Значение «buffer/параллельность»
-  в настройках — витринное: оно задаёт глубину ready-очереди, а не
-  число одновременных генераций. Поднять глубину можно, ускорить
-  генерацию этим нельзя.
+- **Dispatcher/claim, без дублей.** Продюсер работает через
+  диспетчер пулов: задача на генерацию *claim*-ится ровно одним
+  воркером ровно у одного пула (23765 или 23766), повторных claim
+  одного трека двумя пулами не бывает. В single-режиме claim возможен
+  только у primary 23765; в TURBO — у любого свободного пула.
+  Глубина очереди считается по сумме пулов: условие добора —
+  `len(ready) + (1 if generating else 0) >= buffer`, где счётчик
+  `generating`/claim-ов суммируется по пулам, а не держится на каждый
+  пул отдельно. Значение «buffer» — глубина ready-очереди, а не
+  множитель параллельности.
 - Запас сглаживает джиттер: если один трек генерировался дольше
   обычного, очередь из 3+ готовых перекрывает паузу.
 - Если очередь пуста и идёт генерация, фронт показывает
@@ -140,9 +156,11 @@ preload-ит его во второй `<audio>`), а серверу в этот 
    эфир не сдвигается.
 3. Сервер помечает трек сыгранным: уводит его из `now_playing` в
    `history`, продвигает следующий готовый трек в `now_playing`.
-4. Продюсер видит, что глубина очереди упала ниже `buffer`, и
-   запускает генерацию недостающих треков (concurrency = 1, строго
-   по одному).
+4. Продюсер видит, что сумма по пулам `len(ready) + (active
+   generating/claim по пулам 23765+23766)` упала ниже `buffer`, и
+   Dispatcher claim-ит недостающую задачу ровно у одного свободного
+   пула (без дублей: один трек — один claim — один пул). В single
+   активен только 23765; при `turbo=true` claim может уйти в 23766.
 5. Ответ `played` — свежий `state` (фронт tolerant и к пустому телу:
    тогда просто делает поллинг).
 
@@ -155,17 +173,23 @@ preload-ит его во второй `<audio>`), а серверу в этот 
    API возвращается локальный fallback с `source="fallback"`
    (см. раздел 6). Caption — английские теги в стиле ACE Flash
    (жанр, инструменты, настроение/энергия, темп, вокал).
-3. **Музыка:** сервер открывает сессию в AceMusic
-   (`POST /api/sessions` на `127.0.0.1:23765`) с caption/lyrics и
-   настройками DiT из режима (sampler, steps, redo, score_batch,
-   seed, duration).
-4. **Ожидание:** сервер опрашивает события сессии (events polling),
-   пока AceMusic не сообщит готовность или ошибку.
+3. **Музыка:** Dispatcher claim-ит свободный пул (23765 всегда;
+   23766 только при `turbo=true`) и открывает сессию в нём
+   (`POST /api/sessions`) с caption/lyrics и настройками DiT из
+   режима: `sampler` **lowercase** (дефолт `ab3/15`), `steps`,
+   `cfg_scale=1.0` по умолчанию, `redo`, `score_batch`, `seed`,
+   `duration`, поле вокала `language` (`ru`/`en`) и поле `bpm`.
+   `plan_caption` в контракте **не используется**. Claim уникален:
+   второй пул тот же трек не подхватывает.
+4. **Ожидание:** сервер опрашивает события **своей** сессии
+   (events polling, каждые 0.7 c), пока AceMusic не сообщит
+   готовность или ошибку. Таймаут трека — 25 мин.
 5. **WAV:** сервер скачивает результат
-   (`GET /api/sessions/{id}/wav`) в `tracks/<id>.wav`.
+   (`GET /api/sessions/{id}/wav`) в `<settings.tracks_dir>/<id>.wav`
+   (дефолт `<ace-radio>/tracks`; см. storage в §9/§10).
 6. Трек из `generating` переходит в `ready`, добавляется в историю
-   как queued. Продюсер решает, добирать ли ещё (глубина < buffer),
-   и цикл повторяется.
+   как queued. Продюсер решает, добирать ли ещё (сумма по пулам <
+   buffer), и цикл повторяется.
 
 ## 5. Форматы данных
 
@@ -180,22 +204,32 @@ preload-ит его во второй `<audio>`), а серверу в этот 
     "buffer": 3,
     "settings": {
       "seed": -1,
-      "sampler": "AB3",
+      "sampler": "ab3/15",
       "steps": 15,
+      "cfg_scale": 1.0,
       "redo": 16,
       "score_batch": 4,
-      "duration": 120
-    }
+      "duration": 120,
+      "tracks_dir": "C:/…/ace-radio/tracks",
+      "tracks_drive": "C:"
+    },
+    "turbo": false
   },
   "now_playing": { "...track..." },
   "ready": [ { "...track..." } ],
   "generating": { "...track..." },
-  "history": [ { "...track..." } ]
+  "history": [ { "...track..." } ],
+  "storage": { "tracks_dir": "C:/…/ace-radio/tracks", "tracks_drive": "C:" }
 }
 ```
 
 - `mode.genre_id = null` — жанр следует цели эфира; конкретный id —
   жанр закреплён пользователем.
+- `state.storage` — каталог WAV, реально используемый сейчас
+  (`{tracks_dir, tracks_drive}`); фронт показывает именно его.
+- `mode.turbo` — TURBO-флаг: `false` = single (только external
+  primary 23765, порт 23766 свободен); `true` = радио поднимает
+  managed secondary 23766 (см. §9).
 - `now_playing` — эфирный трек (может быть `null`, пока генерируется первый).
 - `ready` — готовые треки очереди в порядке воспроизведения.
 - `generating` — трек в работе у продюсера (или `null`).
@@ -208,7 +242,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 
 | Поле | Тип | Смысл |
 |---|---|---|
-| `id` | str/int | Идентификатор трека; имя файла `tracks/<id>.wav`, URL `/audio/<id>.wav` |
+| `id` | str/int | Идентификатор трека; имя файла `<settings.tracks_dir>/<id>.wav`, URL `/audio/<id>.wav` |
 | `title` | string | Название песни |
 | `genre_id` | string | Id жанра из пресетов (см. раздел 7) |
 | `genre_label` | string | Человекочитаемое название жанра |
@@ -226,12 +260,12 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Endpoint | Метод | Смысл |
 |---|---|---|
 | `/` (+ статика) | GET | `index.html`, `app.js`, `styles.css`, `presets.js` |
-| `/api/presets` | GET | Авторитетные списки `{goals, langs, genres}`; фронт при недоступности остаётся на `presets.js` |
+| `/api/presets` | GET | Авторитетные списки `{goals, langs, genres, storage{drives[]}}` (`drives[]` = `{drive, label, free_gb}` — диски для выбора `tracks_drive`); фронт при недоступности остаётся на `presets.js` |
 | `/api/radio/state` | GET | Состояние эфира (5.1); фронт опрашивает каждые 2 с |
 | `/api/radio/mode` | POST | Смена режима (4.2); тело — полный объект режима, ответ — state |
 | `/api/radio/played` | POST | `{id}` закончившегося эфирного трека (4.3); ответ — state или пустое тело |
 | `/audio/<id>.wav` | GET + `Range` | Готовый WAV с поддержкой частичной отдачи (206), нужен браузеру для перемотки/EQ |
-| `/api/ace/*` | любой | Прокси на AceMusic `127.0.0.1:23765` (same-origin для фронта) |
+| `/api/ace/*` | любой | Прокси на AceMusic пула (primary `127.0.0.1:23765`; secondary `23766` только при TURBO) (same-origin для фронта) |
 
 ## 6. Идеи и тексты: NeuralDeep и локальный fallback
 
@@ -280,9 +314,12 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Настройка | Значение по умолчанию | Смысл |
 |---|---|---|
 | Сид (`seed`) | `-1` (случайный) | Seed генерации AceMusic |
-| Треков вперёд (`buffer`) | 3 на сервере (UI: 1–5, старт 2) | Глубина ready-очереди; **не** параллельность — бэкенд генерирует по одной (concurrency=1) |
-| Солвер DiT (`sampler`) | `AB3` (альтернативы: Midpoint, Euler16) | Метод решения DiT в AceMusic |
+| Треков вперёд (`buffer`) | 3 на сервере (UI: 1–5, старт 2) | Глубина ready-очереди, сумма по пулам: `len(ready) + active generating/claim (23765+23766) >= buffer`. Claim без дублей — один трек у одного пула (см. §4.1/§4.3) |
+| Солвер DiT (`sampler`) | `ab3/15` — **lowercase**, дефолт | Метод решения DiT в AceMusic. Регистр важен: только lowercase-значение контракта |
+| Guidance (`cfg_scale`) | `1.0` | Классификатор-фри гайданс генерации; дефолт контракта — 1.0 |
 | Шаги DiT (`steps`) | 15 | Число шагов солвера |
+| Язык вокала (`language`) | `ru` / `en` | Поле вокала трека: язык текста и пения. `instrumental` — без вокала |
+| Темп (`bpm`) | из caption/цели | Поле трека; пробрасывается в генерацию вместе с caption |
 | Пересчитать хвост (`redo`) | 16 кадров | Параметр redo в AceMusic |
 | Обновление нотной записи (`score_batch`) | 4 такта | Параметр score batch в AceMusic |
 | Длительность трека (`duration`) | 120 с (варианты 90/120/150/180) | Целевая длина трека |
@@ -301,7 +338,8 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | `neuraldeep.py` | Генерация идей/текстов через NeuralDeep API + локальный fallback. Ключ читается только здесь (env / `.env`) |
 | `test_neuraldeep.py` | Смок-тесты neuraldeep: `python test_neuraldeep.py` (offline fallback), `--live` — реальные вызовы API |
 | `.env` | Секреты приложения (ключ NeuralDeep). Во фронт и в статику не попадает |
-| `tracks/` | Готовые WAV треков: `tracks/<id>.wav`, отдаются как `/audio/<id>.wav` |
+| `settings.tracks_dir` (дефолт `<ace-radio>/tracks`, env `TRACKS_DIR`) | Готовые WAV треков: `<tracks_dir>/<id>.wav`, отдаются как `/audio/<id>.wav` |
+| `ops/start-radio.ps1` | Штатный запуск/остановка радио: single (только external primary 23765) или `-Turbo` (+ managed secondary 23766). External primary не останавливает никогда |
 | `docs/` | Эта документация (`ARCHITECTURE.md`, `TROUBLESHOOTING.md`) |
 
 ## 9. Переменные окружения и конфигурация
@@ -311,18 +349,42 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | `NEURALDEEP_API_KEY` | `ace-radio/.env` (или env процесса сервера) | Ключ NeuralDeep API. Только серверный секрет, см. раздел 11 |
 | `NEURALDEEP_MODEL` | env (необязательно) | Модель override; по умолчанию `qwen4-35b-a3b-noreason` |
 | `NEURALDEEP_TIMEOUT` | env (необязательно) | Таймаут запроса идеи, сек; по умолчанию 45 |
-| `GGML_VK_VISIBLE_DEVICES=1` | env процесса LM AceMusic | LM видит только вторую карту (Vulkan1) — Q4_K_M GGUF на второй A770 |
-| `--audio-device xpu:0` | аргумент запуска аудио-движка AceMusic | Та же физическая вторая A770 через SYCL/oneAPI-нейминг |
+| `GGML_VK_VISIBLE_DEVICES=1` | env процесса LM AceMusic primary (23765) | LM видит только карту …0500 (Vulkan1) — Q4_K_M GGUF на второй A770 |
+| `--audio-device xpu:0` | аргумент запуска аудио-движка AceMusic primary (23765) | Та же физическая карта …0500 через SYCL/oneAPI-нейминг (xpu:0) |
+| `GGML_VK_VISIBLE_DEVICES=0` | env процесса LM AceMusic secondary (23766, только TURBO) | LM видит только мониторную карту …8500 (Vulkan0) |
+| `--audio-device xpu:1` | аргумент запуска аудио-движка AceMusic secondary (23766, только TURBO) | Та же физическая карта …8500 через SYCL/oneAPI-нейминг (xpu:1) |
+| `TRACKS_DIR` | env процесса радио (необязательно) | Каталог готовых WAV. Переопределяет дефолт `<ace-radio>/tracks`; явный `settings.tracks_dir` в режиме — выше env |
+| `turbo` (поле режима, не env) | `POST /api/radio/mode` / запуск `ops/start-radio.ps1 -Turbo` | `false` = single: только external primary 23765, порт 23766 свободен, вторая VRAM ~0. `true` = TURBO: радио спавнит managed secondary 23766 и останавливает его при `turbo=false`. External primary радио не стартует и **никогда не убивает** |
 
-Соответствие карт (важно не перепутать): **Vulkan1 == xpu:0** — вторая
-карта (`...0500`), рабочая для радио; **Vulkan0 == xpu:1** — первая,
-мониторная карта (`...8500`). Как проверить по логам — в
+Соответствие карт (важно не перепутать): **…0500 = Vulkan1 = xpu:0**
+(без монитора) — primary 23765 (`GGML=1` + `xpu:0`);
+**…8500 = Vulkan0 = xpu:1** (с монитором) — secondary 23766 только в
+TURBO (`GGML=0` + `xpu:1`). Перепутанные Vulkan/XPU индексы = «не та
+карта». Как проверить по логам — в
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## 10. Ротация и чистка `tracks/`
+### Запуск, TURBO и остановка (`ops/start-radio.ps1`)
 
-- Каждый готовый трек — один файл `tracks/<id>.wav`; имя файла и
+- Без флагов — **single**: радио ходит только в external primary
+  `23765` (`GGML=1` + `xpu:0`, карта …0500). Порт `23766` никем не
+  поднимается и остаётся свободен, вторая VRAM (…8500) пуста (~0).
+- С `-Turbo` (или `turbo=true` в режиме) — радио само спавнит
+  **managed** secondary `23766` (`GGML=0` + `xpu:1`, карта …8500) и
+  само останавливает его при `turbo=false`.
+- Остановка радио/скрипта гасит только managed secondary, если
+  радио его поднимало. **External primary `23765` радио не стартует
+  и никогда не убивает** — это чужой процесс; при остановке радио
+  просто перестаёт в него ходить.
+
+## 10. Ротация и чистка каталога трэков (`tracks_dir`)
+
+- Каждый готовый трек — один файл `<settings.tracks_dir>/<id>.wav`
+  (дефолт `<ace-radio>/tracks`, env `TRACKS_DIR`); имя файла и
   `audio_url` (`/audio/<id>.wav`) производны от `id` трека.
+- Смена `tracks_drive`/`tracks_dir` = миграция: сервер переносит
+  существующие WAV в новый каталог; `state.storage` показывает
+  актуальный каталог, `GET /api/presets` → `storage.drives[]`
+  даёт список дисков для выбора.
 - Файл нужен, пока трек либо в эфире/очереди, либо доступен из
   истории для повтора. Сыгранные треки не удаляются мгновенно:
   история («Сегодня в эфире») опирается на те же файлы.

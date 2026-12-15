@@ -12,3 +12,14 @@ out-*/
 poll.json
 mode_body.json
 .DS_Store
+ace2-outputs/
+probe_*.py
+*_body.json
+state_now.json
+st_now.json
+st3.json
+poll*.json
+ready1.json
+range_headers.txt
+mode_resp*.json
+played*.json

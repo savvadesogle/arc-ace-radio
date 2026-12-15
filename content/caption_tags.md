@@ -98,6 +98,23 @@ female + male, если не нужен дуэт.
 | indiefolk | 98 | 90–110 | mix/chill — база |
 | ambient | 60 | 55–70 | sleep — низ (мин. 55) |
 | orchestral | 88 | 75–100 | mix/focus — низ-середина |
+| metal | 140 | 125–150 | drive/workout — верх |
+| punk | 155 | 145–170 | drive/party — база-верх |
+| indiealt | 118 | 105–125 | mix/drive — база |
+| rnb | 82 | 75–90 | chill/sleep — низ-середина |
+| funkdisco | 112 | 105–120 | party/drive — верх |
+| reggae | 72 | 68–80 | chill/mix — база |
+| blues | 85 | 75–95 | drive/chill — середина |
+| country | 104 | 95–115 | mix/drive — база |
+| chanson | 90 | 82–100 | chill/mix — база |
+| authorsong | 88 | 80–98 | focus/chill — низ-середина |
+| children | 112 | 100–120 | party/mix — верх |
+| techno | 130 | 125–135 | party/workout — база-середина |
+| trance | 138 | 132–145 | party/drive — середина |
+| dubstep | 140 | 138–145 | party/workout — база |
+| classical | 76 | 65–90 | focus/sleep — низ |
+| latin | 104 | 98–115 | party/drive — верх |
+| piano | 76 | 68–85 | focus/sleep/chill — низ |
 
 ### Сдвиг BPM по цели `energy_en`
 
