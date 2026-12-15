@@ -164,7 +164,15 @@
               <option value="180">180 секунд</option>
             </select>
           </label>
+          <label class="field crossfade-field">
+            <span>Плавная склейка (сек): <strong id="crossfadeVal">3</strong></span>
+            <input id="setCrossfade" type="range" min="0" max="12" step="1" value="3" aria-label="Плавная склейка между треками, секунд">
+          </label>
         </div>
+        <p class="hint">
+          Плавная склейка — кроссфейд в конце трека: следующий плавно вступает поверх затихающего.
+          0 — без склейки (обычный переход). Для инструменталов длиннее нежнее, для песен короче.
+        </p>
 
         <div class="div-block">
           <label class="check-field">

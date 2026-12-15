@@ -209,12 +209,12 @@ def set_tracks_dir(new_dir):
             try:
                 _ensure_writable_dir(norm)
             except Exception as e:
-                return False, f"tracks_dir not writable: {e!r}"
+                return False, "tracks_dir not writable"
             return True, None
         try:
             _ensure_writable_dir(norm)
         except Exception as e:
-            return False, f"tracks_dir not writable: {e!r}"
+            return False, "tracks_dir not writable"
         old = _current_tracks_dir
         _prev_tracks_dir = old
         _current_tracks_dir = norm
@@ -236,7 +236,7 @@ def set_tracks_dir(new_dir):
             os.remove(src)
             moved += 1
         except Exception as e:
-            print(f"[storage] migrate {name} failed ({e!r}); original kept", flush=True)
+            print(f"[storage] migrate {name} failed ({type(e).__name__}); original kept", flush=True)
     print(f"[storage] tracks_dir switched {old} -> {norm} (migrated {moved} wav)", flush=True)
     return True, None
 
@@ -367,7 +367,7 @@ def _ensure_secondary():
         _log("[turbo] secondary readiness timeout (180s) -> down")
     except Exception as e:
         _sec_set(status="down")
-        _log(f"[turbo] ensure_secondary failed ({e!r})")
+        _log(f"[turbo] ensure_secondary failed ({type(e).__name__})")
 
 def stop_secondary(reason="turbo-off"):
     with _sec_lock:
@@ -379,7 +379,7 @@ def stop_secondary(reason="turbo-off"):
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             _log(f"[turbo] stopped owned secondary pid={pid} ({reason})")
         except Exception as e:
-            _log(f"[turbo] taskkill owned secondary failed ({e!r})")
+            _log(f"[turbo] taskkill owned secondary failed ({type(e).__name__})")
     elif not managed:
         _log(f"[turbo] secondary is external/not-owned; not killing ({reason})")
     if fh:
@@ -407,11 +407,23 @@ try:
 except Exception as _e:  # pragma: no cover - depends on agent A's file
     _neuraldeep = None
     NEURALDEEP_OK = False
-    print(f"[neuraldeep] import failed ({_e!r}); using internal fallback generator",
+    print(f"[neuraldeep] import failed ({type(_e).__name__}); using internal fallback generator",
           flush=True)
 
 
+_SECRET_RE = re.compile(r"sk-[A-Za-z0-9_\-]{4,}")
+
+
+def _mask_secrets(text):
+    return _SECRET_RE.sub("sk-***", str(text))
+
+
+def _safe_error_text(e):
+    return _mask_secrets(e)[:300]
+
+
 def _log(msg):
+    msg = _mask_secrets(msg)
     ts = datetime.datetime.now().strftime("%H:%M:%S")
     try:
         print(f"[{ts}] {msg}", flush=True)
@@ -425,7 +437,7 @@ sys.path.insert(0, BASE_DIR)
 try:
     import presets as P
 except Exception as _e:  # should not happen; keep server bootable anyway
-    print(f"[presets] import failed ({_e!r})", flush=True)
+    print(f"[presets] import failed ({type(_e).__name__})", flush=True)
     raise
 
 # ------------------------------------------------------------ AceMusic HTTP --
@@ -527,7 +539,7 @@ def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hin
                 return idea
             _log("[neuraldeep] returned no caption; falling back")
         except Exception as e:
-            _log(f"[neuraldeep] generate_idea failed ({e!r}); falling back")
+            _log(f"[neuraldeep] generate_idea failed ({type(e).__name__}); falling back")
     return fallback_idea(goal, genre, lang, vocal_gender)
 
 
@@ -685,6 +697,68 @@ def _valid_diversity(raw, base=None):
             out["cooldown"] = _clamp(int(cd), 0, 4)
         if isinstance(raw.get("strict"), bool):
             out["strict"] = raw["strict"]
+    return out
+
+
+def _as_int(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return None
+
+
+def _valid_settings(settings, base):
+    """Invalid values keep base (old/default); sampler normalized as before."""
+    out = dict(base) if isinstance(base, dict) else {}
+    if not isinstance(settings, dict):
+        return out
+    if settings.get("seed") is not None:
+        v = _as_int(settings["seed"])
+        if v is not None and (v == -1 or 0 <= v <= 2**31 - 1):
+            out["seed"] = v
+    if settings.get("steps") is not None:
+        v = _as_int(settings["steps"])
+        if v is not None and 1 <= v <= 100:
+            out["steps"] = v
+    if settings.get("duration") is not None:
+        v = _as_int(settings["duration"])
+        if v is not None and 60 <= v <= 240:
+            out["duration"] = v
+    if settings.get("redo") is not None:
+        v = _as_int(settings["redo"])
+        if v in (12, 16, 32):
+            out["redo"] = v
+    if settings.get("score_batch") is not None:
+        v = _as_int(settings["score_batch"])
+        if v in (4, 8):
+            out["score_batch"] = v
+    if settings.get("cfg_scale") is not None:
+        v = settings["cfg_scale"]
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 5:
+            out["cfg_scale"] = float(v)
+    if settings.get("sampler") is not None:
+        out["sampler"] = normalize_sampler(settings["sampler"])
+    # crossfade_sec: int/float 0..12 (clamped); garbage -> default 6.
+    if settings.get("crossfade_sec") is not None:
+        v = settings["crossfade_sec"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            out["crossfade_sec"] = 6
+        else:
+            try:
+                fv = float(v)
+            except Exception:
+                out["crossfade_sec"] = 6
+            else:
+                if fv != fv:  # NaN
+                    out["crossfade_sec"] = 6
+                else:  # +/-inf clamp to bounds via _clamp
+                    cf = _clamp(fv, 0, 12)
+                    out["crossfade_sec"] = int(cf) if float(cf).is_integer() else cf
+    if out.get("crossfade_sec") is None:
+        out["crossfade_sec"] = 6
     return out
 
 
@@ -997,19 +1071,12 @@ class RadioState:
                 if isinstance(payload.get("turbo"), bool):
                     m["turbo"] = payload["turbo"]
                 if payload.get("buffer") is not None:
-                    try:
-                        m["buffer"] = max(1, min(10, int(payload["buffer"])))
-                    except Exception:
-                        pass
+                    _buf = _as_int(payload.get("buffer"))
+                    if _buf is not None:
+                        m["buffer"] = max(1, min(5, _buf))
                 settings = payload.get("settings")
                 if isinstance(settings, dict):
-                    merged = dict(m.get("settings") or {})
-                    for k in ("seed", "sampler", "steps", "redo", "score_batch",
-                              "cfg_scale", "duration"):
-                        if k in settings and settings[k] is not None:
-                            merged[k] = settings[k]
-                    if "sampler" in merged:
-                        merged["sampler"] = normalize_sampler(merged.get("sampler"))
+                    merged = _valid_settings(settings, m.get("settings") or {})
                     if "diversity" in settings:
                         merged["diversity"] = _valid_diversity(
                             settings.get("diversity"), base=merged.get("diversity"))
@@ -1228,8 +1295,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         pick_bpm = None
         pick_target_energy = None
     genre = P.GENRE_BY_ID.get(genre_id, P.GENRES[0])
-    settings = dict(P.DEFAULT_SETTINGS)
-    settings.update(mode.get("settings") or {})
+    settings = _valid_settings(mode.get("settings") or {}, dict(P.DEFAULT_SETTINGS))
 
     try:
         _duration_sec = int(settings.get("duration") or mode.get("duration") or 120)
@@ -1311,8 +1377,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     status, sess = _ace_json("POST", "/api/sessions", payload, timeout=60, base=base)
     ace_id = sess.get("id") if isinstance(sess, dict) else None
     if status >= 400 or not ace_id:
-        raise RuntimeError(f"AceMusic session create failed HTTP {status}: "
-                           f"{str(sess)[:200]}")
+        raise RuntimeError(f"AceMusic session create failed HTTP {status}")
     track["ace_id"] = ace_id
     song = (sess.get("song") or {}) if isinstance(sess, dict) else {}
     if not title and song.get("title"):
@@ -1349,7 +1414,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
             if kind == "metadata":
                 meta = ev
             elif kind == "error":
-                raise RuntimeError(f"AceMusic error event: {str(ev)[:200]}")
+                raise RuntimeError(f"AceMusic error event (ace {ace_id})")
         # settled?
         st = (data.get("status") or "").lower()
         if st in SETTLED_STATUSES:
@@ -1360,7 +1425,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         time.sleep(POLL_INTERVAL_SEC)
 
     if final_status != "complete":
-        raise RuntimeError(f"AceMusic session ended with status={final_status!r}")
+        raise RuntimeError("AceMusic session did not complete")
     track["progress"] = None
 
     # ---- metadata -> bpm/duration/title ------------------------------------
@@ -1405,7 +1470,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
             continue
         raise RuntimeError(f"wav download failed HTTP {status}")
     else:
-        raise RuntimeError(f"wav download failed: {last_err}")
+        raise RuntimeError("wav download failed")
 
     if track["duration_sec"] is None:
         track["duration_sec"] = _wav_duration_sec(out_path)
@@ -1464,7 +1529,7 @@ def _run_one_on_pool(pool, mode):
         return finished
     except Exception as e:
         prov["status"] = "failed"
-        prov["error"] = str(e)[:300]
+        prov["error"] = _safe_error_text(e)
         prov["progress"] = None
         STATE.finish_generating(prov)
         raise
@@ -1517,7 +1582,7 @@ def pool_worker(pool):
                 raise
             STATE.prune()
         except Exception as e:
-            _log(f"pool worker {pool.get('id')}: track failed ({e!r}); pausing {ERROR_PAUSE_SEC}s")
+            _log(f"pool worker {pool.get('id')}: track failed ({type(e).__name__}); pausing {ERROR_PAUSE_SEC}s")
             STATE.wake.wait(timeout=ERROR_PAUSE_SEC)
             STATE.wake.clear()
             try:
@@ -1568,30 +1633,83 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # -- helpers -------------------------------------------------------------
+    def _host_allowed(self):
+        host = (self.headers.get("Host") or "").strip()
+        if not host:
+            return True
+        try:
+            hostname = urllib.parse.urlparse(f"//{host}").hostname
+        except Exception:
+            return False
+        return (hostname or "").lower() in ("127.0.0.1", "localhost")
+
+    def _allowed_origin(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return None
+        try:
+            p = urllib.parse.urlparse(origin)
+        except Exception:
+            return None
+        if p.scheme != "http" or (p.hostname or "").lower() not in ("127.0.0.1", "localhost"):
+            return None
+        if p.path not in ("", "/") or p.query or p.fragment:
+            return None
+        return origin
+
+    def _cors_headers(self):
+        origin = self._allowed_origin()
+        return {"Access-Control-Allow-Origin": origin} if origin else {}
+
     def _send_json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        for k, v in self._cors_headers().items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json_body(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length <= 0:
-            return {}
-        raw = self.rfile.read(length)
+    def _read_body(self, limit):
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None or str(raw_len).strip() == "":
+            return b"", None
         try:
-            return json.loads(raw.decode("utf-8")) if raw else {}
+            length = int(str(raw_len).strip())
         except Exception:
-            return {}
+            self.close_connection = True
+            return None, 400
+        if length < 0:
+            self.close_connection = True
+            return None, 400
+        if length > limit:
+            self.close_connection = True
+            return None, 413
+        if length == 0:
+            return b"", None
+        return self.rfile.read(length), None
+
+    def _read_json_body(self):
+        raw, err = self._read_body(64 * 1024)
+        if err:
+            return None, err
+        if not raw:
+            return {}, None
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except Exception:
+            return None, 400
+        if not isinstance(parsed, dict):
+            return None, 400
+        return parsed, None
 
     def _send_bytes(self, body, content_type, status=200, extra_headers=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        for k, v in self._cors_headers().items():
+            self.send_header(k, v)
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -1601,14 +1719,22 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- routing ---------------------------------------------------------------
     def do_OPTIONS(self):
+        if not self._host_allowed():
+            self._send_json({"error": "forbidden host"}, 403)
+            return
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
+        origin = self._allowed_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
+        if not self._host_allowed():
+            self._send_json({"error": "forbidden host"}, 403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         if path == "/api/presets":
@@ -1630,15 +1756,24 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not self._host_allowed():
+            self._send_json({"error": "forbidden host"}, 403)
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         if path == "/api/radio/mode":
-            payload = self._read_json_body()
+            payload, err = self._read_json_body()
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
             STATE.update_mode(payload)
             STATE.wake.set()
             self._send_json(STATE.snapshot())
         elif path == "/api/radio/played":
-            payload = self._read_json_body()
+            payload, err = self._read_json_body()
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
             tid = payload.get("id") or payload.get("track_id")
             if tid:
                 STATE.mark_played(str(tid))
@@ -1686,25 +1821,38 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "audio not found"}, 404)
             return
         size = os.path.getsize(fpath)
-        range_hdr = self.headers.get("Range") or ""
+        range_hdr = (self.headers.get("Range") or "").strip()
         start, end, partial = 0, size - 1, False
-        if range_hdr.startswith("bytes=") and size > 0:
-            spec = range_hdr[6:].split(",")[0].strip()
-            try:
-                if "-" in spec:
-                    a, b = spec.split("-", 1)
-                    if a == "" and b != "":           # suffix range
-                        n = int(b)
-                        start, end = max(0, size - n), size - 1
-                    elif a != "":
-                        start = int(a)
-                        end = int(b) if b else size - 1
-                    end = min(end, size - 1)
-                    if start <= end:
+        if range_hdr:
+            m_range = re.match(r"^bytes=(\d*)-(\d*)$", range_hdr)
+            bad_range = False
+            if not m_range or size == 0:
+                bad_range = True
+            else:
+                a, b = m_range.group(1), m_range.group(2)
+                if a == "" and b == "":
+                    bad_range = True
+                elif a == "":
+                    n = int(b)
+                    if n <= 0:
+                        bad_range = True
+                    else:
+                        start, end, partial = max(0, size - n), size - 1, True
+                else:
+                    start = int(a)
+                    end = int(b) if b else size - 1
+                    if start >= size or start > end:
+                        bad_range = True
+                    else:
+                        end = min(end, size - 1)
                         partial = True
-            except Exception:
-                partial = False
-        length = end - start + 1
+            if bad_range:
+                body = b'{"error": "range not satisfiable"}'
+                self._send_bytes(body, "application/json; charset=utf-8", status=416,
+                                 extra_headers={"Content-Range": f"bytes */{size}",
+                                                "Accept-Ranges": "bytes"})
+                return
+        length = max(0, end - start + 1) if size > 0 else 0
         with open(fpath, "rb") as f:
             f.seek(start)
             body = f.read(length)
@@ -1718,12 +1866,16 @@ class Handler(BaseHTTPRequestHandler):
         # /api/ace/<rest>?<qs> -> ACE_BASE/api/<rest>?<qs>
         rest = path[len("/api/ace"):]  # starts with /
         target = "/api" + rest + (f"?{query}" if query else "")
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if (length > 0 and self.command in ("POST", "PUT", "PATCH")) else None
+        body = None
+        if self.command in ("POST", "PUT", "PATCH"):
+            body, err = self._read_body(1024 * 1024)
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
         try:
             status, raw = _ace_request(self.command, target, body, timeout=120)
         except Exception as e:
-            self._send_json({"error": f"proxy to AceMusic failed: {e!r}"}, 502)
+            self._send_json({"error": "proxy to AceMusic failed"}, 502)
             return
         ctype = "application/octet-stream"
         try:

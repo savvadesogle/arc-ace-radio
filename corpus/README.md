@@ -23,7 +23,8 @@
 }
 ```
 
-Жанры: `pop`, `rock`, `hiphop`, `synthwave`, `lofi`, `house`, `dnb`, `jazz`, `indiefolk`, `ambient`, `orchestral`.
+Жанры (28): `pop`, `rock`, `hiphop`, `synthwave`, `lofi`, `house`, `dnb`, `jazz`, `indiefolk`, `ambient`, `orchestral`, `metal`, `punk`, `indiealt`, `rnb`, `funkdisco`, `reggae`, `blues`, `country`, `chanson`, `authorsong`, `children`, `techno`, `trance`, `dubstep`, `classical`, `latin`, `piano`.
+Каждый жанр: `ru` и `en`, в каждой секции — `titles` × 8, `verses` 3×4 строки, `choruses` 3×4 строки, `bridges` 2×2 строки. Все строки уникальны по всему банку; RU без латиницы, EN без кириллицы.
 Цели-настроения: `workout`, `focus`, `chill`, `drive`, `party`, `sleep`, `mix`.
 
 ## Как серверный фолбэк собирает lyrics

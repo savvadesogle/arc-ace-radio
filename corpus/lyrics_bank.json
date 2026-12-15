@@ -1385,6 +1385,2148 @@
           ]
         ]
       }
+    },
+    "metal": {
+      "ru": {
+        "titles": [
+          "Стальной удар",
+          "Огненный риф",
+          "Тяжёлый ритм",
+          "Железный голос",
+          "Ночная кузница",
+          "Горячий металл",
+          "Рёв гитар",
+          "Тяжёлая волна"
+        ],
+        "verses": [
+          [
+            "Мы слышим огненный риф в ночном зале",
+            "Мы храним мощный голос в жарком свете",
+            "Мы несём громкую гитару на краю города",
+            "Мы слышим мощный голос в жарком свете"
+          ],
+          [
+            "Мы встречаем тяжёлый ритм в жарком свете",
+            "Мы ловим тяжёлый ритм до самого рассвета",
+            "Мы встречаем мощный голос в жарком свете",
+            "Мы ловим тёмную волну в ночном зале"
+          ],
+          [
+            "Мы храним тяжёлый ритм на краю города",
+            "Мы слышим тяжёлый ритм под рёв гитар",
+            "Мы замечаем огненный риф под рёв гитар",
+            "Мы несём мощный голос в жарком свете"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим мощный голос в жарком свете",
+            "Мы слышим тёмную волну сквозь дым и пыль",
+            "Мы несём тёмную волну под рёв гитар",
+            "Мы слышим железный бас до самого рассвета"
+          ],
+          [
+            "Мы несём стальной удар до последней ноты",
+            "Мы храним тёмную волну до последней ноты",
+            "Мы держим тяжёлый ритм в ночном зале",
+            "Мы держим железный бас до последней ноты"
+          ],
+          [
+            "Мы замечаем тёмную волну на краю города",
+            "Мы несём железный бас в ночном зале",
+            "Мы держим громкую гитару под рёв гитар",
+            "Мы замечаем мощный голос в жарком свете"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы встречаем огненный риф в жарком свете",
+            "Мы ловим огненный риф до последней ноты"
+          ],
+          [
+            "Мы ловим железный бас на краю города",
+            "Мы держим стальной удар сквозь дым и пыль"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Steel Strike",
+          "Fire Riff",
+          "Heavy Rhythm",
+          "Iron Voice",
+          "Night Forge",
+          "Hot Metal",
+          "Guitar Roar",
+          "Heavy Wave"
+        ],
+        "verses": [
+          [
+            "We hear the fire riff in the night hall",
+            "We hear the mighty voice in hot bright light",
+            "We meet the loud guitar in hot bright light",
+            "We catch the dark wave in the night hall"
+          ],
+          [
+            "We keep the dark wave till the last note",
+            "We carry the heavy rhythm through smoke and dust",
+            "We keep the heavy rhythm at the edge of the city",
+            "We hear the steel strike at the edge of the city"
+          ],
+          [
+            "We hold the iron bass till the last note",
+            "We hold the mighty voice in hot bright light",
+            "We keep the loud guitar in the night hall",
+            "We notice the heavy rhythm till the last note"
+          ]
+        ],
+        "choruses": [
+          [
+            "We catch the fire riff till the last note",
+            "We meet the iron bass in hot bright light",
+            "We hold the dark wave till morning light",
+            "We hold the loud guitar under the roar of guitars"
+          ],
+          [
+            "We notice the mighty voice in hot bright light",
+            "We keep the steel strike till morning light",
+            "We notice the dark wave at the edge of the city",
+            "We keep the iron bass under the roar of guitars"
+          ],
+          [
+            "We hold the heavy rhythm in the night hall",
+            "We hear the iron bass till morning light",
+            "We meet the steel strike in hot bright light",
+            "We catch the iron bass at the edge of the city"
+          ]
+        ],
+        "bridges": [
+          [
+            "We meet the mighty voice in hot bright light",
+            "We meet the dark wave in hot bright light"
+          ],
+          [
+            "We hold the steel strike through smoke and dust",
+            "We notice the iron bass through smoke and dust"
+          ]
+        ]
+      }
+    },
+    "punk": {
+      "ru": {
+        "titles": [
+          "Громкий бунт",
+          "Быстрые аккорды",
+          "Уличный крик",
+          "Дерзкий ритм",
+          "Свободный звук",
+          "Пыль и шум",
+          "Резкий старт",
+          "Живой протест"
+        ],
+        "verses": [
+          [
+            "Мы ловим резкий удар на пустой улице",
+            "Мы ловим живой шум в маленьком зале",
+            "Мы несём громкий бунт сквозь пыль и ветер",
+            "Мы замечаем уличный крик под шум толпы"
+          ],
+          [
+            "Мы несём свободный звук у закрытых дверей",
+            "Мы замечаем свободный звук до самого утра",
+            "Мы ловим свободный звук сквозь пыль и ветер",
+            "Мы замечаем резкий удар у закрытых дверей"
+          ],
+          [
+            "Мы несём уличный крик до самого утра",
+            "Мы храним резкий удар без всяких правил",
+            "Мы держим громкий бунт на пустой улице",
+            "Мы слышим дерзкий ритм до самого утра"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим уличный крик без всяких правил",
+            "Мы слышим свободный звук без всяких правил",
+            "Мы встречаем дерзкий ритм в маленьком зале",
+            "Мы замечаем быстрые аккорды на пустой улице"
+          ],
+          [
+            "Мы слышим резкий удар сквозь пыль и ветер",
+            "Мы ловим громкий бунт до самого утра",
+            "Мы слышим быстрые аккорды у закрытых дверей",
+            "Мы храним быстрые аккорды до самого утра"
+          ],
+          [
+            "Мы держим быстрые аккорды сквозь пыль и ветер",
+            "Мы несём дерзкий ритм на пустой улице",
+            "Мы несём резкий удар под шум толпы",
+            "Мы храним свободный звук на пустой улице"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы ловим дерзкий ритм у закрытых дверей",
+            "Мы несём быстрые аккорды без всяких правил"
+          ],
+          [
+            "Мы встречаем быстрые аккорды в маленьком зале",
+            "Мы встречаем свободный звук в маленьком зале"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Loud Rebellion",
+          "Fast Chords",
+          "Street Shout",
+          "Bold Rhythm",
+          "Free Sound",
+          "Dust and Noise",
+          "Sharp Start",
+          "Living Protest"
+        ],
+        "verses": [
+          [
+            "We catch the loud rebellion till morning comes",
+            "We hold the free sound under the crowd noise",
+            "We catch the free sound through dust and wind",
+            "We notice the fast chords on an empty street"
+          ],
+          [
+            "We hear the loud rebellion under the crowd noise",
+            "We carry the free sound by closed doors",
+            "We hold the fast chords through dust and wind",
+            "We keep the living noise in a small hall"
+          ],
+          [
+            "We carry the living noise in a small hall",
+            "We hold the bold rhythm without any rules",
+            "We hold the loud rebellion on an empty street",
+            "We meet the bold rhythm in a small hall"
+          ]
+        ],
+        "choruses": [
+          [
+            "We carry the sharp strike under the crowd noise",
+            "We keep the bold rhythm under the crowd noise",
+            "We catch the sharp strike on an empty street",
+            "We carry the loud rebellion through dust and wind"
+          ],
+          [
+            "We hear the free sound without any rules",
+            "We keep the free sound on an empty street",
+            "We keep the loud rebellion by closed doors",
+            "We catch the street shout without any rules"
+          ],
+          [
+            "We meet the street shout in a small hall",
+            "We hold the sharp strike till morning comes",
+            "We meet the fast chords in a small hall",
+            "We keep the fast chords till morning comes"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hear the living noise in a small hall",
+            "We carry the bold rhythm on an empty street"
+          ],
+          [
+            "We hear the sharp strike through dust and wind",
+            "We hold the living noise in a small hall"
+          ]
+        ]
+      }
+    },
+    "indiealt": {
+      "ru": {
+        "titles": [
+          "Тихий город",
+          "Неровный свет",
+          "Маленькая комната",
+          "Тихий поезд",
+          "Тонкая струна",
+          "Вечерний балкон",
+          "Простой мотив",
+          "Тёплый шум"
+        ],
+        "verses": [
+          [
+            "Мы слышим неровный свет в маленькой комнате",
+            "Мы храним простой мотив сквозь вечерний свет",
+            "Мы храним тихий поезд под окнами домов",
+            "Мы замечаем неровный свет в вечернем городе"
+          ],
+          [
+            "Мы несём простой мотив сквозь вечерний свет",
+            "Мы встречаем неровный свет сквозь вечерний свет",
+            "Мы ловим неровный свет под окнами домов",
+            "Мы несём вечерний балкон под окнами домов"
+          ],
+          [
+            "Мы храним тихий город в маленькой комнате",
+            "Мы держим тихий поезд до самого вечера",
+            "Мы держим тонкую струну под окнами домов",
+            "Мы встречаем простой мотив сквозь вечерний свет"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы храним тонкую струну в вечернем городе",
+            "Мы храним вечерний балкон до самого вечера",
+            "Мы замечаем маленькую комнату под окнами домов",
+            "Мы ловим вечерний балкон в вечернем городе"
+          ],
+          [
+            "Мы несём тихий поезд в вечернем городе",
+            "Мы держим тихий город в вечернем городе",
+            "Мы слышим маленькую комнату в вечернем городе",
+            "Мы встречаем тихий поезд сквозь вечерний свет"
+          ],
+          [
+            "Мы слышим простой мотив сквозь вечерний свет",
+            "Мы слышим тонкую струну до самого вечера",
+            "Мы держим неровный свет у старого вокзала",
+            "Мы ловим тонкую струну у старого вокзала"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы встречаем тихий город сквозь вечерний свет",
+            "Мы встречаем маленькую комнату сквозь вечерний свет"
+          ],
+          [
+            "Мы держим простой мотив сквозь вечерний свет",
+            "Мы храним неровный свет на тихом балконе"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Quiet City",
+          "Uneven Light",
+          "Small Room",
+          "Quiet Train",
+          "Thin String",
+          "Evening Balcony",
+          "Simple Motive",
+          "Warm Noise"
+        ],
+        "verses": [
+          [
+            "We hear the quiet city under windows of houses",
+            "We keep the evening balcony till evening falls",
+            "We hear the simple motive through evening light",
+            "We meet the uneven light through evening light"
+          ],
+          [
+            "We meet the small room through evening light",
+            "We hear the small room in the evening city",
+            "We carry the small room on a quiet balcony",
+            "We meet the evening balcony through evening light"
+          ],
+          [
+            "We catch the evening balcony in the evening city",
+            "We hold the uneven light by the old station",
+            "We hold the small room in a small room",
+            "We hear the uneven light in a small room"
+          ]
+        ],
+        "choruses": [
+          [
+            "We carry the quiet train in the evening city",
+            "We hear the thin string till evening falls",
+            "We meet the simple motive through evening light",
+            "We carry the evening balcony under windows of houses"
+          ],
+          [
+            "We hear the quiet train on a quiet balcony",
+            "We notice the uneven light in the evening city",
+            "We hold the quiet city in the evening city",
+            "We hold the quiet train till evening falls"
+          ],
+          [
+            "We notice the evening balcony in a small room",
+            "We catch the uneven light under windows of houses",
+            "We hear the evening balcony by the old station",
+            "We carry the thin string in a small room"
+          ]
+        ],
+        "bridges": [
+          [
+            "We keep the small room by the old station",
+            "We hold the thin string under windows of houses"
+          ],
+          [
+            "We keep the simple motive through evening light",
+            "We hold the simple motive through evening light"
+          ]
+        ]
+      }
+    },
+    "rnb": {
+      "ru": {
+        "titles": [
+          "Медленный вечер",
+          "Тёплый голос",
+          "Мягкий ритм",
+          "Тёплый разговор",
+          "Лёгкий шаг",
+          "Нежный звук",
+          "Тихий припев",
+          "Вечерняя волна"
+        ],
+        "verses": [
+          [
+            "Мы держим нежный звук в тихом зале",
+            "Мы держим вечерний разговор в ночном городе",
+            "Мы слышим нежный звук в тихом зале",
+            "Мы храним мягкий ритм до самой полуночи"
+          ],
+          [
+            "Мы храним вечерний разговор сквозь тёплый вечер",
+            "Мы несём лёгкий шаг до самой полуночи",
+            "Мы несём вечерний разговор под мягким светом",
+            "Мы замечаем тихий припев под мягким светом"
+          ],
+          [
+            "Мы храним медленную волну под мягким светом",
+            "Мы встречаем тихий припев в тихом зале",
+            "Мы ловим тихий припев сквозь тёплый вечер",
+            "Мы ловим нежный звук в тихом зале"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы храним тёплый голос в ночном городе",
+            "Мы замечаем лёгкий шаг в ночном городе",
+            "Мы замечаем тёплый голос в тёплой комнате",
+            "Мы держим лёгкий шаг под мягким светом"
+          ],
+          [
+            "Мы слышим мягкий ритм под мягким светом",
+            "Мы слышим тёплый голос до самой полуночи",
+            "Мы встречаем лёгкий шаг в тихом зале",
+            "Мы слышим тихий припев в тёплой комнате"
+          ],
+          [
+            "Мы замечаем нежный звук в тихом зале",
+            "Мы встречаем мягкий ритм в тихом зале",
+            "Мы слышим лёгкий шаг сквозь тёплый вечер",
+            "Мы встречаем вечерний разговор в тихом зале"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замечаем медленную волну у вечернего окна",
+            "Мы несём тихий припев в ночном городе"
+          ],
+          [
+            "Мы несём медленную волну в тёплой комнате",
+            "Мы встречаем медленную волну в тихом зале"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Slow Evening",
+          "Warm Voice",
+          "Soft Rhythm",
+          "Warm Talk",
+          "Light Step",
+          "Tender Sound",
+          "Quiet Chorus",
+          "Evening Wave"
+        ],
+        "verses": [
+          [
+            "We hear the evening talk by the evening window",
+            "We carry the evening talk under soft light",
+            "We keep the evening talk through the warm evening",
+            "We meet the soft rhythm in a quiet hall"
+          ],
+          [
+            "We hear the light step through the warm evening",
+            "We carry the light step till the midnight hour",
+            "We notice the tender sound in a quiet hall",
+            "We carry the slow wave in a warm room"
+          ],
+          [
+            "We keep the quiet chorus by the evening window",
+            "We hear the slow wave in the night city",
+            "We carry the warm voice through the warm evening",
+            "We hear the tender sound in a quiet hall"
+          ]
+        ],
+        "choruses": [
+          [
+            "We hold the tender sound in a quiet hall",
+            "We keep the warm voice in the night city",
+            "We meet the warm voice in a quiet hall",
+            "We catch the slow wave till the midnight hour"
+          ],
+          [
+            "We hear the quiet chorus in a warm room",
+            "We meet the quiet chorus in a quiet hall",
+            "We carry the quiet chorus in the night city",
+            "We catch the tender sound in a quiet hall"
+          ],
+          [
+            "We hold the soft rhythm in a warm room",
+            "We keep the slow wave under soft light",
+            "We notice the slow wave by the evening window",
+            "We meet the tender sound in a quiet hall"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hold the slow wave through the warm evening",
+            "We notice the warm voice in a warm room"
+          ],
+          [
+            "We hear the soft rhythm under soft light",
+            "We hear the warm voice till the midnight hour"
+          ]
+        ]
+      }
+    },
+    "funkdisco": {
+      "ru": {
+        "titles": [
+          "Блестящий пол",
+          "Живой бас",
+          "Танцующая толпа",
+          "Светящийся зал",
+          "Ритм диско",
+          "Яркий вечер",
+          "Громкий припев",
+          "Свободный танец"
+        ],
+        "verses": [
+          [
+            "Мы встречаем вечерний свет в тёплом свете",
+            "Мы встречаем ритм диско в тёплом свете",
+            "Мы несём тёплый вечер в тёплом свете",
+            "Мы слышим ритм диско у края танцпола"
+          ],
+          [
+            "Мы слышим громкий припев на блестящем полу",
+            "Мы держим вечерний свет в светящемся зале",
+            "Мы встречаем свободный танец в тёплом свете",
+            "Мы ловим вечерний свет под огнями зала"
+          ],
+          [
+            "Мы несём вечерний свет у края танцпола",
+            "Мы слышим тёплый вечер в тёплом свете",
+            "Мы ловим ритм диско в светящемся зале",
+            "Мы несём громкий припев до самого утра"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы слышим вечерний свет сквозь громкий бас",
+            "Мы храним ритм диско до самого утра",
+            "Мы несём пульс толпы на блестящем полу",
+            "Мы держим свободный танец до самого утра"
+          ],
+          [
+            "Мы держим тёплый вечер в тёплом свете",
+            "Мы храним вечерний свет на блестящем полу",
+            "Мы слышим свободный танец под огнями зала",
+            "Мы держим ритм диско под огнями зала"
+          ],
+          [
+            "Мы слышим пульс толпы до самого утра",
+            "Мы замечаем живой бас сквозь громкий бас",
+            "Мы ловим свободный танец на блестящем полу",
+            "Мы встречаем громкий припев в тёплом свете"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замечаем вечерний свет до самого утра",
+            "Мы замечаем свободный танец у края танцпола"
+          ],
+          [
+            "Мы храним громкий припев под огнями зала",
+            "Мы ловим громкий припев сквозь громкий бас"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Shining Floor",
+          "Living Bass",
+          "Dancing Crowd",
+          "Glowing Hall",
+          "Disco Rhythm",
+          "Vivid Evening",
+          "Loud Chorus",
+          "Free Dance"
+        ],
+        "verses": [
+          [
+            "We carry the loud chorus till morning comes",
+            "We catch the living bass till morning comes",
+            "We keep the free dance through loud bass",
+            "We keep the crowd pulse in the glowing hall"
+          ],
+          [
+            "We notice the free dance at the dancefloor edge",
+            "We hear the evening light through loud bass",
+            "We keep the disco rhythm till morning comes",
+            "We catch the warm evening in warm light"
+          ],
+          [
+            "We hear the free dance under the hall lights",
+            "We carry the evening light at the dancefloor edge",
+            "We keep the warm evening in warm light",
+            "We hold the warm evening in warm light"
+          ]
+        ],
+        "choruses": [
+          [
+            "We carry the warm evening in warm light",
+            "We catch the evening light under the hall lights",
+            "We hear the loud chorus on the shining floor",
+            "We meet the evening light in warm light"
+          ],
+          [
+            "We meet the free dance in warm light",
+            "We hold the crowd pulse through loud bass",
+            "We notice the evening light till morning comes",
+            "We notice the disco rhythm on the shining floor"
+          ],
+          [
+            "We notice the living bass through loud bass",
+            "We hold the disco rhythm under the hall lights",
+            "We carry the free dance in the glowing hall",
+            "We notice the crowd pulse under the hall lights"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hold the living bass on the shining floor",
+            "We keep the loud chorus under the hall lights"
+          ],
+          [
+            "We meet the living bass in warm light",
+            "We carry the living bass under the hall lights"
+          ]
+        ]
+      }
+    },
+    "reggae": {
+      "ru": {
+        "titles": [
+          "Тёплое море",
+          "Лёгкий ветер",
+          "Светлый день",
+          "Тихий берег",
+          "Тёплый ритм",
+          "Лёгкая волна",
+          "Добрый вечер",
+          "Тёплый пляж"
+        ],
+        "verses": [
+          [
+            "Мы слышим лёгкую волну до самого вечера",
+            "Мы встречаем лёгкий ветер сквозь лёгкую волну",
+            "Мы несём добрый вечер под лёгким ветром",
+            "Мы храним лёгкую волну в светлый день"
+          ],
+          [
+            "Мы держим тихий берег до самого вечера",
+            "Мы замечаем добрый вечер до самого вечера",
+            "Мы встречаем тёплое море сквозь лёгкую волну",
+            "Мы замечаем лёгкую волну у тёплого моря"
+          ],
+          [
+            "Мы ловим лёгкий ветер на тихом берегу",
+            "Мы держим тёплое море сквозь лёгкую волну",
+            "Мы ловим тёплое море сквозь лёгкую волну",
+            "Мы держим лёгкий ветер под лёгким ветром"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы слышим светлый день в светлый день",
+            "Мы слышим тихий берег у тёплого моря",
+            "Мы слышим лёгкий ветер в тёплом свете",
+            "Мы замечаем лёгкий ветер в светлый день"
+          ],
+          [
+            "Мы встречаем лёгкую волну сквозь лёгкую волну",
+            "Мы ловим тёплый ритм в светлый день",
+            "Мы держим тёплый ритм у тёплого моря",
+            "Мы замечаем тёплый ритм в тёплом свете"
+          ],
+          [
+            "Мы ловим тихий берег в тёплом свете",
+            "Мы держим добрый вечер в светлый день",
+            "Мы храним добрый вечер в тёплом свете",
+            "Мы ловим лёгкую волну под лёгким ветром"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы встречаем добрый вечер сквозь лёгкую волну",
+            "Мы встречаем светлый день сквозь лёгкую волну"
+          ],
+          [
+            "Мы храним тихий берег на тихом берегу",
+            "Мы несём тёплый ритм на тихом берегу"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Warm Sea",
+          "Light Wind",
+          "Bright Day",
+          "Quiet Shore",
+          "Warm Rhythm",
+          "Light Wave",
+          "Kind Evening",
+          "Warm Beach"
+        ],
+        "verses": [
+          [
+            "We catch the warm sea through the light wave",
+            "We keep the bright day under light wind",
+            "We notice the light wave by the warm sea",
+            "We keep the light wind by the warm sea"
+          ],
+          [
+            "We hold the warm sea through the light wave",
+            "We carry the light wave in warm light",
+            "We keep the warm sea through the light wave",
+            "We carry the warm sea through the light wave"
+          ],
+          [
+            "We notice the warm sea through the light wave",
+            "We keep the warm rhythm till evening falls",
+            "We carry the quiet shore on a bright day",
+            "We notice the quiet shore under light wind"
+          ]
+        ],
+        "choruses": [
+          [
+            "We hear the kind evening on the quiet shore",
+            "We catch the light wave under light wind",
+            "We hear the quiet shore by the warm sea",
+            "We hold the warm rhythm by the warm sea"
+          ],
+          [
+            "We meet the light wave through the light wave",
+            "We notice the bright day on the quiet shore",
+            "We hold the light wind under light wind",
+            "We hold the kind evening on a bright day"
+          ],
+          [
+            "We meet the warm rhythm through the light wave",
+            "We carry the bright day by the warm sea",
+            "We hold the light wave on the quiet shore",
+            "We hold the quiet shore till evening falls"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hear the light wave till evening falls",
+            "We hold the bright day in warm light"
+          ],
+          [
+            "We meet the kind evening through the light wave",
+            "We keep the light wave on a bright day"
+          ]
+        ]
+      }
+    },
+    "blues": {
+      "ru": {
+        "titles": [
+          "Вечерний блюз",
+          "Тихая гитара",
+          "Тихий бар",
+          "Медленный ритм",
+          "Старый бар",
+          "Тёплый вечер",
+          "Ночная дорога",
+          "Тихий разговор"
+        ],
+        "verses": [
+          [
+            "Мы несём ночную дорогу у тихой сцены",
+            "Мы встречаем тихий разговор в тёплом зале",
+            "Мы ловим тёплый вечер под мягким светом",
+            "Мы несём тёплый вечер на ночной дороге"
+          ],
+          [
+            "Мы встречаем медленный ритм в тёплом зале",
+            "Мы ловим ночную дорогу в дымном зале",
+            "Мы держим вечерний блюз в дымном зале",
+            "Мы держим медленный ритм на ночной дороге"
+          ],
+          [
+            "Мы замечаем тихую гитару в дымном зале",
+            "Мы несём вечерний блюз под мягким светом",
+            "Мы замечаем медленный ритм у тихой сцены",
+            "Мы храним вечерний блюз на ночной дороге"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим медленный ритм сквозь тихий разговор",
+            "Мы замечаем ночную дорогу на ночной дороге",
+            "Мы держим ночную дорогу до самой полуночи",
+            "Мы храним тихую гитару до самой полуночи"
+          ],
+          [
+            "Мы слышим тихую гитару на ночной дороге",
+            "Мы встречаем ночную дорогу в тёплом зале",
+            "Мы держим тихую гитару под мягким светом",
+            "Мы храним ночную дорогу сквозь тихий разговор"
+          ],
+          [
+            "Мы храним тёплый вечер в дымном зале",
+            "Мы ловим тихую гитару у тихой сцены",
+            "Мы ловим мягкий звук в тёплом зале",
+            "Мы замечаем тихий разговор под мягким светом"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы несём медленный ритм до самой полуночи",
+            "Мы встречаем вечерний блюз в тёплом зале"
+          ],
+          [
+            "Мы встречаем тихую гитару в тёплом зале",
+            "Мы держим тёплый вечер у тихой сцены"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Evening Blues",
+          "Quiet Guitar",
+          "Quiet Bar",
+          "Slow Rhythm",
+          "Old Bar",
+          "Warm Evening",
+          "Night Road",
+          "Quiet Talk"
+        ],
+        "verses": [
+          [
+            "We meet the warm evening in the warm hall",
+            "We keep the evening blues on the night road",
+            "We keep the night road through quiet talk",
+            "We hear the night road under soft light"
+          ],
+          [
+            "We hold the quiet guitar under soft light",
+            "We carry the quiet guitar through quiet talk",
+            "We hear the slow rhythm in the smoky hall",
+            "We catch the warm evening under soft light"
+          ],
+          [
+            "We meet the soft sound in the warm hall",
+            "We notice the quiet talk under soft light",
+            "We hear the quiet guitar on the night road",
+            "We notice the evening blues through quiet talk"
+          ]
+        ],
+        "choruses": [
+          [
+            "We keep the quiet guitar till the midnight hour",
+            "We carry the evening blues under soft light",
+            "We hold the soft sound in the warm hall",
+            "We carry the night road by the quiet stage"
+          ],
+          [
+            "We hold the night road till the midnight hour",
+            "We keep the warm evening in the smoky hall",
+            "We keep the slow rhythm under soft light",
+            "We notice the warm evening till the midnight hour"
+          ],
+          [
+            "We carry the quiet talk in the smoky hall",
+            "We hold the slow rhythm on the night road",
+            "We notice the quiet guitar in the smoky hall",
+            "We catch the quiet talk on the night road"
+          ]
+        ],
+        "bridges": [
+          [
+            "We meet the slow rhythm in the warm hall",
+            "We keep the quiet talk by the quiet stage"
+          ],
+          [
+            "We hold the evening blues in the smoky hall",
+            "We hold the quiet talk through quiet talk"
+          ]
+        ]
+      }
+    },
+    "country": {
+      "ru": {
+        "titles": [
+          "Родная дорога",
+          "Тёплое поле",
+          "Спокойная река",
+          "Утренний ветер",
+          "Старый дом",
+          "Пыльная дорога",
+          "Лёгкий рассвет",
+          "Светлое утро"
+        ],
+        "verses": [
+          [
+            "Мы несём лёгкий рассвет до самого рассвета",
+            "Мы слышим сельскую дорогу у тихой реки",
+            "Мы замечаем лёгкий рассвет до самого рассвета",
+            "Мы храним утренний ветер у тихой реки"
+          ],
+          [
+            "Мы слышим пыльную дорогу на сельской дороге",
+            "Мы несём пыльную дорогу у тихой реки",
+            "Мы держим пыльную дорогу под утренним ветром",
+            "Мы держим утренний ветер сквозь тёплое поле"
+          ],
+          [
+            "Мы замечаем старый дом под утренним ветром",
+            "Мы встречаем утренний ветер до самого рассвета",
+            "Мы ловим утренний ветер у старого дома",
+            "Мы встречаем тихую реку до самого рассвета"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы слышим тёплое поле у старого дома",
+            "Мы ловим лёгкий рассвет до самого рассвета",
+            "Мы храним сельскую дорогу у старого дома",
+            "Мы ловим старый дом на сельской дороге"
+          ],
+          [
+            "Мы слышим лёгкий рассвет до самого рассвета",
+            "Мы храним пыльную дорогу сквозь тёплое поле",
+            "Мы несём утренний ветер в тёплом поле",
+            "Мы храним старый дом в тёплом поле"
+          ],
+          [
+            "Мы встречаем тёплое поле до самого рассвета",
+            "Мы держим лёгкий рассвет до самого рассвета",
+            "Мы слышим утренний ветер под утренним ветром",
+            "Мы несём сельскую дорогу на сельской дороге"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы держим тихую реку у старого дома",
+            "Мы слышим старый дом сквозь тёплое поле"
+          ],
+          [
+            "Мы встречаем сельскую дорогу до самого рассвета",
+            "Мы слышим тихую реку в тёплом поле"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Village Road",
+          "Warm Field",
+          "Calm River",
+          "Morning Wind",
+          "Old House",
+          "Dusty Road",
+          "Light Dawn",
+          "Bright Morning"
+        ],
+        "verses": [
+          [
+            "We catch the quiet river through the warm field",
+            "We meet the country road till dawn light",
+            "We notice the quiet river by the quiet river",
+            "We catch the old house on the country road"
+          ],
+          [
+            "We hold the warm field on the country road",
+            "We notice the warm field in the warm field",
+            "We catch the dusty road in the warm field",
+            "We hear the light dawn till dawn light"
+          ],
+          [
+            "We hear the warm field by the old house",
+            "We notice the old house under morning wind",
+            "We keep the old house in the warm field",
+            "We carry the dusty road by the quiet river"
+          ]
+        ],
+        "choruses": [
+          [
+            "We hold the quiet river by the old house",
+            "We carry the morning wind in the warm field",
+            "We hold the morning wind through the warm field",
+            "We notice the morning wind on the country road"
+          ],
+          [
+            "We keep the light dawn till dawn light",
+            "We hold the light dawn till dawn light",
+            "We catch the light dawn till dawn light",
+            "We hear the morning wind under morning wind"
+          ],
+          [
+            "We hear the country road by the quiet river",
+            "We keep the warm field under morning wind",
+            "We carry the old house by the old house",
+            "We keep the quiet river on the country road"
+          ]
+        ],
+        "bridges": [
+          [
+            "We keep the dusty road through the warm field",
+            "We catch the warm field by the quiet river"
+          ],
+          [
+            "We catch the morning wind by the old house",
+            "We catch the country road under morning wind"
+          ]
+        ]
+      }
+    },
+    "chanson": {
+      "ru": {
+        "titles": [
+          "Вечерний город",
+          "Ночной двор",
+          "Старая улица",
+          "Вечерний фонарь",
+          "Ночной разговор",
+          "Тихая песня",
+          "Далёкий вокзал",
+          "Вечерний двор"
+        ],
+        "verses": [
+          [
+            "Мы встречаем вечерний город до самой ночи",
+            "Мы несём далёкий вокзал в тихом дворе",
+            "Мы встречаем тихую песню до самой ночи",
+            "Мы замечаем вечерний город в тёплом свете"
+          ],
+          [
+            "Мы держим далёкий вокзал под светом фонарей",
+            "Мы держим тихую песню в тихом дворе",
+            "Мы храним тихий двор под светом фонарей",
+            "Мы держим вечерний двор до самой ночи"
+          ],
+          [
+            "Мы ловим ночной разговор у далёкого вокзала",
+            "Мы несём старую улицу под светом фонарей",
+            "Мы храним ночной разговор в тихом дворе",
+            "Мы ловим вечерний город под светом фонарей"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы замечаем вечерний двор до самой ночи",
+            "Мы слышим ночной разговор под светом фонарей",
+            "Мы ловим старую улицу в тёплом свете",
+            "Мы держим старую улицу у далёкого вокзала"
+          ],
+          [
+            "Мы замечаем тихий двор в вечернем городе",
+            "Мы ловим далёкий вокзал в вечернем городе",
+            "Мы держим ночной разговор в тёплом свете",
+            "Мы несём вечерний двор до самой ночи"
+          ],
+          [
+            "Мы несём тихий двор в тёплом свете",
+            "Мы встречаем ночной разговор до самой ночи",
+            "Мы несём тихую песню у далёкого вокзала",
+            "Мы встречаем далёкий вокзал до самой ночи"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы ловим тихую песню на старой улице",
+            "Мы слышим далёкий вокзал на старой улице"
+          ],
+          [
+            "Мы несём вечерний город на старой улице",
+            "Мы держим вечерний город в вечернем городе"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Evening City",
+          "Night Yard",
+          "Old Street",
+          "Evening Lantern",
+          "Night Talk",
+          "Quiet Song",
+          "Distant Station",
+          "Evening Yard"
+        ],
+        "verses": [
+          [
+            "We hear the night talk under street lights",
+            "We catch the quiet song on the old street",
+            "We catch the distant station in the evening city",
+            "We carry the night talk in the evening city"
+          ],
+          [
+            "We hold the quiet yard on the old street",
+            "We carry the evening yard till night falls",
+            "We hold the night talk in warm light",
+            "We hear the evening city in the quiet yard"
+          ],
+          [
+            "We carry the quiet yard in warm light",
+            "We meet the quiet yard till night falls",
+            "We keep the quiet yard under street lights",
+            "We hear the quiet yard by the distant station"
+          ]
+        ],
+        "choruses": [
+          [
+            "We meet the evening city till night falls",
+            "We notice the distant station by the distant station",
+            "We keep the night talk in the quiet yard",
+            "We carry the distant station in the quiet yard"
+          ],
+          [
+            "We meet the distant station till night falls",
+            "We notice the evening yard till night falls",
+            "We hold the evening yard till night falls",
+            "We catch the evening city under street lights"
+          ],
+          [
+            "We keep the old street on the old street",
+            "We meet the night talk till night falls",
+            "We catch the quiet yard in the quiet yard",
+            "We keep the evening city by the distant station"
+          ]
+        ],
+        "bridges": [
+          [
+            "We meet the old street till night falls",
+            "We notice the night talk on the old street"
+          ],
+          [
+            "We notice the evening city in warm light",
+            "We catch the old street in warm light"
+          ]
+        ]
+      }
+    },
+    "authorsong": {
+      "ru": {
+        "titles": [
+          "Мягкая гитара",
+          "Честный разговор",
+          "Старая тетрадь",
+          "Светлый вечер",
+          "Далёкая дорога",
+          "Тихий вокзал",
+          "Простая песня",
+          "Светлая комната"
+        ],
+        "verses": [
+          [
+            "Мы ловим светлую комнату сквозь честный разговор",
+            "Мы встречаем далёкую дорогу сквозь честный разговор",
+            "Мы замечаем светлую комнату сквозь честный разговор",
+            "Мы замечаем честный разговор в светлой комнате"
+          ],
+          [
+            "Мы держим честный разговор на далёкой дороге",
+            "Мы слышим мягкую гитару у тихого вокзала",
+            "Мы слышим тихий вокзал на далёкой дороге",
+            "Мы встречаем мягкую гитару сквозь честный разговор"
+          ],
+          [
+            "Мы ловим простую песню до самого вечера",
+            "Мы храним старую тетрадь на далёкой дороге",
+            "Мы держим далёкую дорогу у тихого вокзала",
+            "Мы замечаем мягкую гитару в тёплом свете"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы встречаем старую тетрадь сквозь честный разговор",
+            "Мы держим старую тетрадь до самого вечера",
+            "Мы несём старую тетрадь под мягкой гитарой",
+            "Мы замечаем далёкую дорогу под мягкой гитарой"
+          ],
+          [
+            "Мы слышим простую песню под мягкой гитарой",
+            "Мы храним честный разговор под мягкой гитарой",
+            "Мы ловим старую тетрадь в тёплом свете",
+            "Мы встречаем светлую комнату сквозь честный разговор"
+          ],
+          [
+            "Мы слышим светлую комнату сквозь честный разговор",
+            "Мы несём простую песню в светлой комнате",
+            "Мы встречаем тихий вокзал сквозь честный разговор",
+            "Мы храним простую песню у тихого вокзала"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы ловим мягкую гитару под мягкой гитарой",
+            "Мы храним далёкую дорогу в светлой комнате"
+          ],
+          [
+            "Мы замечаем старую тетрадь у тихого вокзала",
+            "Мы замечаем тихий вокзал до самого вечера"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Soft Guitar",
+          "Honest Talk",
+          "Old Notebook",
+          "Bright Evening",
+          "Distant Road",
+          "Quiet Station",
+          "Simple Song",
+          "Bright Room"
+        ],
+        "verses": [
+          [
+            "We hear the bright room through honest talk",
+            "We meet the soft guitar through honest talk",
+            "We meet the quiet station through honest talk",
+            "We notice the old notebook by the quiet station"
+          ],
+          [
+            "We hold the soft guitar in the bright room",
+            "We carry the quiet station by the quiet station",
+            "We meet the old notebook through honest talk",
+            "We catch the simple song till evening falls"
+          ],
+          [
+            "We hold the simple song in warm light",
+            "We hold the quiet station under a soft guitar",
+            "We hear the old notebook in the bright room",
+            "We hear the honest talk till evening falls"
+          ]
+        ],
+        "choruses": [
+          [
+            "We carry the honest talk in warm light",
+            "We catch the soft guitar under a soft guitar",
+            "We keep the honest talk under a soft guitar",
+            "We notice the simple song on the distant road"
+          ],
+          [
+            "We hold the bright room through honest talk",
+            "We keep the distant road in the bright room",
+            "We meet the distant road through honest talk",
+            "We carry the bright room through honest talk"
+          ],
+          [
+            "We carry the soft guitar on the distant road",
+            "We catch the distant road on the distant road",
+            "We notice the soft guitar in warm light",
+            "We carry the old notebook under a soft guitar"
+          ]
+        ],
+        "bridges": [
+          [
+            "We notice the quiet station till evening falls",
+            "We keep the soft guitar till evening falls"
+          ],
+          [
+            "We hear the distant road in warm light",
+            "We meet the bright room through honest talk"
+          ]
+        ]
+      }
+    },
+    "children": {
+      "ru": {
+        "titles": [
+          "Солнечный день",
+          "Добрый друг",
+          "Весёлый смех",
+          "Тёплое утро",
+          "Маленькая песня",
+          "Яркий мяч",
+          "Весёлый вечер",
+          "Счастливый дом"
+        ],
+        "verses": [
+          [
+            "Мы замечаем тёплое утро под солнечным светом",
+            "Мы слышим тёплое утро до самого вечера",
+            "Мы держим весёлый вечер у яркого мяча",
+            "Мы храним солнечный день с добрым другом"
+          ],
+          [
+            "Мы храним весёлый вечер у яркого мяча",
+            "Мы держим тёплое утро в тёплое утро",
+            "Мы слышим маленькую песню в тёплое утро",
+            "Мы замечаем весёлый вечер у яркого мяча"
+          ],
+          [
+            "Мы встречаем яркий мяч у яркого мяча",
+            "Мы несём доброго друга в тёплое утро",
+            "Мы держим маленькую песню в тёплой комнате",
+            "Мы несём маленькую песню с добрым другом"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы замечаем весёлый смех в тёплой комнате",
+            "Мы замечаем солнечный день в тёплое утро",
+            "Мы храним маленькую песню на светлой площадке",
+            "Мы ловим солнечный день до самого вечера"
+          ],
+          [
+            "Мы ловим тёплое утро с добрым другом",
+            "Мы ловим яркий мяч на светлой площадке",
+            "Мы ловим доброго друга в тёплой комнате",
+            "Мы ловим маленькую песню под солнечным светом"
+          ],
+          [
+            "Мы несём яркий мяч в тёплой комнате",
+            "Мы ловим весёлый вечер у яркого мяча",
+            "Мы слышим весёлый смех на светлой площадке",
+            "Мы замечаем яркий мяч с добрым другом"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замечаем доброго друга на светлой площадке",
+            "Мы храним весёлый смех под солнечным светом"
+          ],
+          [
+            "Мы держим солнечный день на светлой площадке",
+            "Мы слышим яркий мяч под солнечным светом"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Sunny Day",
+          "Kind Friend",
+          "Merry Laugh",
+          "Warm Morning",
+          "Small Song",
+          "Bright Ball",
+          "Merry Evening",
+          "Happy Home"
+        ],
+        "verses": [
+          [
+            "We hold the bright ball till evening falls",
+            "We carry the warm morning on a bright playground",
+            "We hold the sunny day on a bright playground",
+            "We catch the kind friend in a warm room"
+          ],
+          [
+            "We meet the kind friend in morning light",
+            "We hear the merry evening in morning light",
+            "We meet the warm morning in morning light",
+            "We meet the sunny day in morning light"
+          ],
+          [
+            "We keep the bright ball at a happy home",
+            "We catch the bright ball on a bright playground",
+            "We keep the small song on a bright playground",
+            "We notice the warm morning under sunny light"
+          ]
+        ],
+        "choruses": [
+          [
+            "We keep the merry evening in morning light",
+            "We meet the bright ball in morning light",
+            "We hold the merry laugh with a kind friend",
+            "We carry the merry laugh till evening falls"
+          ],
+          [
+            "We hold the small song in a warm room",
+            "We keep the merry laugh under sunny light",
+            "We notice the merry laugh in a warm room",
+            "We notice the merry evening in morning light"
+          ],
+          [
+            "We hold the merry evening in morning light",
+            "We carry the kind friend at a happy home",
+            "We keep the warm morning in a warm room",
+            "We meet the merry laugh in morning light"
+          ]
+        ],
+        "bridges": [
+          [
+            "We catch the merry laugh at a happy home",
+            "We carry the merry evening in morning light"
+          ],
+          [
+            "We hear the merry laugh on a bright playground",
+            "We catch the warm morning with a kind friend"
+          ]
+        ]
+      }
+    },
+    "techno": {
+      "ru": {
+        "titles": [
+          "Ровный пульс",
+          "Ночной механизм",
+          "Прямая линия",
+          "Быстрый цикл",
+          "Холодный свет",
+          "Точный ритм",
+          "Ночная машина",
+          "Ровный бит"
+        ],
+        "verses": [
+          [
+            "Мы встречаем ровный пульс сквозь быстрый цикл",
+            "Мы несём точный ритм под холодным светом",
+            "Мы храним ровный бит сквозь быстрый цикл",
+            "Мы держим ровный пульс в ночном зале"
+          ],
+          [
+            "Мы ловим быстрый цикл в ровном пульсе",
+            "Мы несём быстрый цикл в ночном зале",
+            "Мы несём ровный пульс на прямой линии",
+            "Мы встречаем прямую линию сквозь быстрый цикл"
+          ],
+          [
+            "Мы несём ночной механизм до последнего удара",
+            "Мы ловим холодный свет на прямой линии",
+            "Мы храним точный ритм до последнего удара",
+            "Мы замечаем ровный бит сквозь быстрый цикл"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим точный ритм в ночном зале",
+            "Мы держим ночной механизм на прямой линии",
+            "Мы встречаем быстрый цикл сквозь быстрый цикл",
+            "Мы ловим ночной механизм под холодным светом"
+          ],
+          [
+            "Мы храним ровный пульс в ровном пульсе",
+            "Мы слышим ночной механизм в ровном пульсе",
+            "Мы держим холодный свет под холодным светом",
+            "Мы замечаем быстрый цикл на прямой линии"
+          ],
+          [
+            "Мы встречаем ночной механизм сквозь быстрый цикл",
+            "Мы замечаем ровный пульс до последнего удара",
+            "Мы встречаем точный ритм сквозь быстрый цикл",
+            "Мы слышим холодный свет до последнего удара"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы замечаем ночной механизм в ночном зале",
+            "Мы ловим ровный пульс до самого утра"
+          ],
+          [
+            "Мы несём холодный свет в ровном пульсе",
+            "Мы держим ровный бит сквозь быстрый цикл"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Steady Pulse",
+          "Night Mechanism",
+          "Straight Line",
+          "Fast Cycle",
+          "Cold Light",
+          "Exact Rhythm",
+          "Night Machine",
+          "Steady Beat"
+        ],
+        "verses": [
+          [
+            "We hold the straight line in a steady pulse",
+            "We keep the fast cycle under cold light",
+            "We carry the steady pulse on a straight line",
+            "We keep the exact rhythm till the last beat"
+          ],
+          [
+            "We keep the cold light in the night hall",
+            "We notice the straight line under cold light",
+            "We meet the exact rhythm through a fast cycle",
+            "We meet the cold light through a fast cycle"
+          ],
+          [
+            "We catch the straight line till the last beat",
+            "We catch the exact rhythm in the night hall",
+            "We hear the exact rhythm on a straight line",
+            "We meet the straight line through a fast cycle"
+          ]
+        ],
+        "choruses": [
+          [
+            "We notice the fast cycle on a straight line",
+            "We meet the fast cycle through a fast cycle",
+            "We meet the night mechanism through a fast cycle",
+            "We hear the cold light till the last beat"
+          ],
+          [
+            "We hold the night mechanism on a straight line",
+            "We hear the fast cycle till morning comes",
+            "We hold the steady pulse in the night hall",
+            "We carry the cold light in a steady pulse"
+          ],
+          [
+            "We catch the night mechanism under cold light",
+            "We notice the night mechanism in the night hall",
+            "We hear the steady pulse under cold light",
+            "We catch the steady pulse till morning comes"
+          ]
+        ],
+        "bridges": [
+          [
+            "We carry the fast cycle in the night hall",
+            "We hear the night mechanism in a steady pulse"
+          ],
+          [
+            "We hold the steady beat through a fast cycle",
+            "We catch the steady beat through a fast cycle"
+          ]
+        ]
+      }
+    },
+    "trance": {
+      "ru": {
+        "titles": [
+          "Полёт вверх",
+          "Светлая волна",
+          "Далёкий горизонт",
+          "Лёгкий подъём",
+          "Ночное небо",
+          "Тёплый импульс",
+          "Свободный полёт",
+          "Светлый путь"
+        ],
+        "verses": [
+          [
+            "Мы слышим лёгкий подъём сквозь светлую волну",
+            "Мы храним светлый путь на светлом пути",
+            "Мы держим тёплый импульс сквозь светлую волну",
+            "Мы держим полёт вверх под ночным небом"
+          ],
+          [
+            "Мы замечаем далёкий горизонт к далёкому горизонту",
+            "Мы замечаем светлую волну под ночным небом",
+            "Мы слышим тёплый импульс до самого неба",
+            "Мы ловим светлый путь на светлом пути"
+          ],
+          [
+            "Мы держим светлый путь на светлом пути",
+            "Мы несём далёкий горизонт сквозь светлую волну",
+            "Мы замечаем полёт вверх до самого горизонта",
+            "Мы ловим светлую волну к далёкому горизонту"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы держим лёгкий подъём до самого горизонта",
+            "Мы встречаем светлый путь на светлом пути",
+            "Мы встречаем тёплый импульс на светлом пути",
+            "Мы держим ночное небо к далёкому горизонту"
+          ],
+          [
+            "Мы встречаем полёт вверх на светлом пути",
+            "Мы встречаем далёкий горизонт на светлом пути",
+            "Мы храним ночное небо под ночным небом",
+            "Мы ловим ночное небо до самого неба"
+          ],
+          [
+            "Мы замечаем тёплый импульс в свободном полёте",
+            "Мы держим далёкий горизонт в свободном полёте",
+            "Мы несём светлый путь на светлом пути",
+            "Мы несём светлую волну до самого горизонта"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы храним далёкий горизонт до самого неба",
+            "Мы храним тёплый импульс до самого горизонта"
+          ],
+          [
+            "Мы замечаем лёгкий подъём до самого неба",
+            "Мы встречаем лёгкий подъём на светлом пути"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Flight Upward",
+          "Bright Wave",
+          "Distant Horizon",
+          "Light Rise",
+          "Night Sky",
+          "Warm Impulse",
+          "Free Flight",
+          "Bright Path"
+        ],
+        "verses": [
+          [
+            "We hold the flight upward under the night sky",
+            "We hold the bright path on a bright path",
+            "We notice the bright path on a bright path",
+            "We catch the night sky till open sky"
+          ],
+          [
+            "We carry the bright path on a bright path",
+            "We hold the distant horizon in free flight",
+            "We hold the light rise till the horizon line",
+            "We carry the flight upward till open sky"
+          ],
+          [
+            "We keep the bright path on a bright path",
+            "We keep the flight upward in free flight",
+            "We notice the light rise till open sky",
+            "We keep the warm impulse till the horizon line"
+          ]
+        ],
+        "choruses": [
+          [
+            "We hear the night sky till the horizon line",
+            "We catch the distant horizon till the horizon line",
+            "We notice the flight upward till the horizon line",
+            "We notice the distant horizon toward the distant horizon"
+          ],
+          [
+            "We catch the bright wave toward the distant horizon",
+            "We meet the bright path on a bright path",
+            "We carry the night sky in free flight",
+            "We notice the bright wave under the night sky"
+          ],
+          [
+            "We keep the bright wave through a bright wave",
+            "We keep the night sky under the night sky",
+            "We hear the distant horizon under the night sky",
+            "We hear the light rise through a bright wave"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hear the bright path on a bright path",
+            "We meet the distant horizon on a bright path"
+          ],
+          [
+            "We carry the distant horizon through a bright wave",
+            "We hold the night sky toward the distant horizon"
+          ]
+        ]
+      }
+    },
+    "dubstep": {
+      "ru": {
+        "titles": [
+          "Тяжёлый спад",
+          "Глубокий бас",
+          "Резкий удар",
+          "Ночная волна",
+          "Мощный импульс",
+          "Тёмный зал",
+          "Громкий спад",
+          "Сильная волна"
+        ],
+        "verses": [
+          [
+            "Мы замечаем громкий спад в мощном импульсе",
+            "Мы слышим тяжёлый спад под глубокий бас",
+            "Мы слышим сильную волну на тяжёлом спаде",
+            "Мы встречаем резкий удар на тяжёлом спаде"
+          ],
+          [
+            "Мы держим тяжёлый спад в тёмном зале",
+            "Мы храним громкий спад до последнего удара",
+            "Мы замечаем сильную волну на тяжёлом спаде",
+            "Мы замечаем резкий удар под глубокий бас"
+          ],
+          [
+            "Мы несём тяжёлый спад до самого утра",
+            "Мы храним сильную волну на тяжёлом спаде",
+            "Мы встречаем глубокий бас на тяжёлом спаде",
+            "Мы ловим тяжёлый спад сквозь ночную волну"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим громкий спад в тёмном зале",
+            "Мы несём резкий удар сквозь ночную волну",
+            "Мы слышим резкий удар в тёмном зале",
+            "Мы встречаем тяжёлый спад на тяжёлом спаде"
+          ],
+          [
+            "Мы ловим резкий удар до последнего удара",
+            "Мы встречаем ночную волну на тяжёлом спаде",
+            "Мы несём мощный импульс в мощном импульсе",
+            "Мы ловим мощный импульс до самого утра"
+          ],
+          [
+            "Мы храним мощный импульс в тёмном зале",
+            "Мы храним тяжёлый спад в мощном импульсе",
+            "Мы храним ночную волну под глубокий бас",
+            "Мы несём глубокий бас до последнего удара"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы держим громкий спад сквозь ночную волну",
+            "Мы держим глубокий бас до самого утра"
+          ],
+          [
+            "Мы замечаем мощный импульс сквозь ночную волну",
+            "Мы ловим глубокий бас под глубокий бас"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Heavy Fall",
+          "Deep Bass",
+          "Sharp Strike",
+          "Night Wave",
+          "Mighty Impulse",
+          "Dark Hall",
+          "Loud Fall",
+          "Strong Wave"
+        ],
+        "verses": [
+          [
+            "We meet the mighty impulse on a heavy fall",
+            "We hold the night wave till the last strike",
+            "We catch the strong wave on a heavy fall",
+            "We catch the deep bass under deep bass"
+          ],
+          [
+            "We hold the sharp strike in a mighty impulse",
+            "We notice the sharp strike under deep bass",
+            "We hear the night wave through the night wave",
+            "We meet the deep bass on a heavy fall"
+          ],
+          [
+            "We catch the heavy fall through the night wave",
+            "We notice the deep bass in the dark hall",
+            "We carry the deep bass till the last strike",
+            "We notice the heavy fall till the last strike"
+          ]
+        ],
+        "choruses": [
+          [
+            "We meet the strong wave on a heavy fall",
+            "We hear the heavy fall under deep bass",
+            "We hear the sharp strike in the dark hall",
+            "We meet the heavy fall on a heavy fall"
+          ],
+          [
+            "We hold the loud fall through the night wave",
+            "We catch the mighty impulse till morning comes",
+            "We hear the mighty impulse till the last strike",
+            "We hold the heavy fall in the dark hall"
+          ],
+          [
+            "We hold the deep bass till morning comes",
+            "We keep the strong wave on a heavy fall",
+            "We hear the loud fall till morning comes",
+            "We notice the mighty impulse through the night wave"
+          ]
+        ],
+        "bridges": [
+          [
+            "We carry the sharp strike through the night wave",
+            "We catch the night wave in a mighty impulse"
+          ],
+          [
+            "We keep the sharp strike till morning comes",
+            "We meet the night wave on a heavy fall"
+          ]
+        ]
+      }
+    },
+    "classical": {
+      "ru": {
+        "titles": [
+          "Тихий зал",
+          "Светлая мелодия",
+          "Старинный рояль",
+          "Величественный вечер",
+          "Далёкая нота",
+          "Мягкое сияние",
+          "Спокойный вечер",
+          "Светлый зал"
+        ],
+        "verses": [
+          [
+            "Мы замечаем старинный рояль в тихом зале",
+            "Мы замечаем спокойный вечер у старинного рояля",
+            "Мы несём спокойный вечер сквозь тихую мелодию",
+            "Мы слышим спокойный вечер до последней ноты"
+          ],
+          [
+            "Мы держим светлую мелодию в тихом зале",
+            "Мы слышим мягкий звук у старинного рояля",
+            "Мы несём светлую мелодию до самого вечера",
+            "Мы храним далёкую ноту до самого вечера"
+          ],
+          [
+            "Мы слышим торжественный вечер до самого вечера",
+            "Мы ловим светлую мелодию у старинного рояля",
+            "Мы держим спокойный вечер под мягким светом",
+            "Мы встречаем спокойный вечер в светлом зале"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы ловим спокойный вечер до самого вечера",
+            "Мы замечаем светлую мелодию до последней ноты",
+            "Мы слышим старинный рояль сквозь тихую мелодию",
+            "Мы храним мягкий звук под мягким светом"
+          ],
+          [
+            "Мы держим мягкий звук до последней ноты",
+            "Мы несём старинный рояль до последней ноты",
+            "Мы замечаем торжественный вечер сквозь тихую мелодию",
+            "Мы несём тихий зал в светлом зале"
+          ],
+          [
+            "Мы слышим светлую мелодию под мягким светом",
+            "Мы встречаем далёкую ноту в светлом зале",
+            "Мы замечаем мягкий звук до самого вечера",
+            "Мы храним тихий зал в светлом зале"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы встречаем старинный рояль в светлом зале",
+            "Мы встречаем светлую мелодию в светлом зале"
+          ],
+          [
+            "Мы держим старинный рояль до самого вечера",
+            "Мы храним старинный рояль у старинного рояля"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Quiet Hall",
+          "Bright Melody",
+          "Old Grand Piano",
+          "Majestic Evening",
+          "Distant Note",
+          "Soft Glow",
+          "Calm Evening",
+          "Bright Hall"
+        ],
+        "verses": [
+          [
+            "We notice the bright melody till the last note",
+            "We hold the old grand piano till evening ends",
+            "We hear the distant note in the quiet hall",
+            "We catch the quiet hall in the bright hall"
+          ],
+          [
+            "We hold the quiet hall in the bright hall",
+            "We catch the soft sound through a quiet melody",
+            "We carry the quiet hall in the bright hall",
+            "We meet the quiet hall in the bright hall"
+          ],
+          [
+            "We carry the soft sound in the quiet hall",
+            "We meet the old grand piano in the bright hall",
+            "We hear the soft sound by the old grand piano",
+            "We carry the bright melody till evening ends"
+          ]
+        ],
+        "choruses": [
+          [
+            "We keep the soft sound under soft light",
+            "We notice the distant note under soft light",
+            "We catch the solemn evening in the quiet hall",
+            "We hear the bright melody under soft light"
+          ],
+          [
+            "We hear the calm evening till the last note",
+            "We hold the solemn evening by the old grand piano",
+            "We catch the distant note till the last note",
+            "We hold the soft sound till the last note"
+          ],
+          [
+            "We carry the old grand piano till the last note",
+            "We notice the old grand piano in the quiet hall",
+            "We meet the solemn evening in the bright hall",
+            "We meet the soft sound in the bright hall"
+          ]
+        ],
+        "bridges": [
+          [
+            "We meet the distant note in the bright hall",
+            "We catch the bright melody by the old grand piano"
+          ],
+          [
+            "We hold the calm evening under soft light",
+            "We keep the quiet hall in the bright hall"
+          ]
+        ]
+      }
+    },
+    "latin": {
+      "ru": {
+        "titles": [
+          "Тёплая ночь",
+          "Солнечный берег",
+          "Лёгкий танец",
+          "Мягкий ветер",
+          "Сияющий вечер",
+          "Лёгкий ритм",
+          "Солнечный пляж",
+          "Радостный вечер"
+        ],
+        "verses": [
+          [
+            "Мы слышим лёгкий ритм в тёплую ночь",
+            "Мы ловим сияющий вечер в тёплую ночь",
+            "Мы встречаем тёплую ночь на солнечном пляже",
+            "Мы встречаем солнечный берег на солнечном пляже"
+          ],
+          [
+            "Мы ловим тёплую ночь до самого вечера",
+            "Мы встречаем сияющий вечер на солнечном пляже",
+            "Мы встречаем лёгкий танец на солнечном пляже",
+            "Мы ловим солнечный берег под мягким ветром"
+          ],
+          [
+            "Мы храним мягкий ветер под мягким ветром",
+            "Мы несём сияющий вечер сквозь лёгкий ритм",
+            "Мы замечаем лёгкий ритм сквозь лёгкий ритм",
+            "Мы замечаем мягкий ветер в тёплую ночь"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы замечаем тёплую ночь в сияющий вечер",
+            "Мы храним лёгкий ритм в сияющий вечер",
+            "Мы несём лёгкий танец до самого вечера",
+            "Мы держим солнечный пляж на солнечном пляже"
+          ],
+          [
+            "Мы держим тёплую ночь на солнечном берегу",
+            "Мы храним тёплую ночь сквозь лёгкий ритм",
+            "Мы храним сияющий вечер на солнечном берегу",
+            "Мы храним солнечный пляж на солнечном пляже"
+          ],
+          [
+            "Мы держим лёгкий ритм до самого вечера",
+            "Мы слышим сияющий вечер в сияющий вечер",
+            "Мы ловим мягкий ветер сквозь лёгкий ритм",
+            "Мы замечаем солнечный берег на солнечном берегу"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы слышим лёгкий танец на солнечном берегу",
+            "Мы держим мягкий ветер в сияющий вечер"
+          ],
+          [
+            "Мы замечаем сияющий вечер до самого вечера",
+            "Мы встречаем солнечный пляж на солнечном пляже"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Warm Night",
+          "Sunny Shore",
+          "Light Dance",
+          "Soft Wind",
+          "Shining Evening",
+          "Light Rhythm",
+          "Sunny Beach",
+          "Joyful Evening"
+        ],
+        "verses": [
+          [
+            "We hear the soft wind till evening falls",
+            "We keep the sunny beach on the sunny beach",
+            "We keep the shining evening on the sunny shore",
+            "We carry the sunny shore in shining evening"
+          ],
+          [
+            "We catch the light rhythm on the sunny shore",
+            "We hold the light rhythm till evening falls",
+            "We notice the light rhythm through a light rhythm",
+            "We hold the warm night on the sunny shore"
+          ],
+          [
+            "We notice the sunny shore on the sunny shore",
+            "We hear the sunny beach on the sunny beach",
+            "We carry the sunny beach on the sunny beach",
+            "We hear the sunny shore through a light rhythm"
+          ]
+        ],
+        "choruses": [
+          [
+            "We keep the sunny shore till evening falls",
+            "We notice the soft wind in the warm night",
+            "We meet the soft wind on the sunny beach",
+            "We carry the shining evening through a light rhythm"
+          ],
+          [
+            "We meet the light rhythm on the sunny beach",
+            "We carry the soft wind on the sunny shore",
+            "We carry the light dance till evening falls",
+            "We hold the sunny beach on the sunny beach"
+          ],
+          [
+            "We carry the warm night in the warm night",
+            "We hold the sunny shore in the warm night",
+            "We notice the warm night in shining evening",
+            "We carry the light rhythm under soft wind"
+          ]
+        ],
+        "bridges": [
+          [
+            "We hold the soft wind in shining evening",
+            "We meet the sunny beach on the sunny beach"
+          ],
+          [
+            "We notice the light dance under soft wind",
+            "We keep the soft wind under soft wind"
+          ]
+        ]
+      }
+    },
+    "piano": {
+      "ru": {
+        "titles": [
+          "Тихий рояль",
+          "Мягкие клавиши",
+          "Вечер за окном",
+          "Ночная комната",
+          "Далёкая мелодия",
+          "Тихая нота",
+          "Тёплая лампа",
+          "Светлое окно"
+        ],
+        "verses": [
+          [
+            "Мы встречаем тихий рояль в тёплом свете",
+            "Мы слышим вечер за окном в ночной комнате",
+            "Мы несём далёкую мелодию сквозь тихую ноту",
+            "Мы слышим мягкие клавиши сквозь тихую ноту"
+          ],
+          [
+            "Мы замечаем далёкую мелодию до самого вечера",
+            "Мы несём тихую ноту у тихого рояля",
+            "Мы держим мягкие клавиши под мягкими клавишами",
+            "Мы ловим далёкую мелодию под мягкими клавишами"
+          ],
+          [
+            "Мы держим ночную комнату у светлого окна",
+            "Мы слышим далёкую мелодию у светлого окна",
+            "Мы встречаем вечер за окном в тёплом свете",
+            "Мы несём ночную комнату в ночной комнате"
+          ]
+        ],
+        "choruses": [
+          [
+            "Мы замечаем ночную комнату под мягкими клавишами",
+            "Мы замечаем тихую ноту сквозь тихую ноту",
+            "Мы храним тихую ноту у светлого окна",
+            "Мы встречаем тёплую лампу в тёплом свете"
+          ],
+          [
+            "Мы ловим вечер за окном у светлого окна",
+            "Мы замечаем тёплую лампу в тёплом свете",
+            "Мы замечаем мягкие клавиши в ночной комнате",
+            "Мы храним тёплую лампу в тёплом свете"
+          ],
+          [
+            "Мы держим тихую ноту до самого вечера",
+            "Мы храним мягкие клавиши до самого вечера",
+            "Мы встречаем мягкие клавиши в тёплом свете",
+            "Мы встречаем тихую ноту в тёплом свете"
+          ]
+        ],
+        "bridges": [
+          [
+            "Мы слышим тихую ноту под мягкими клавишами",
+            "Мы несём мягкие клавиши у светлого окна"
+          ],
+          [
+            "Мы держим тихий рояль в ночной комнате",
+            "Мы замечаем вечер за окном у тихого рояля"
+          ]
+        ]
+      },
+      "en": {
+        "titles": [
+          "Quiet Piano",
+          "Soft Keys",
+          "Evening Window",
+          "Night Room",
+          "Distant Melody",
+          "Quiet Note",
+          "Warm Lamp",
+          "Bright Window"
+        ],
+        "verses": [
+          [
+            "We catch the night room through a quiet note",
+            "We keep the soft keys till evening falls",
+            "We hear the evening beyond the window in the night room",
+            "We hear the distant melody by the bright window"
+          ],
+          [
+            "We meet the night room in warm light",
+            "We carry the night room in the night room",
+            "We hold the soft keys under soft keys",
+            "We keep the quiet piano through a quiet note"
+          ],
+          [
+            "We notice the evening beyond the window by the quiet piano",
+            "We hold the distant melody by the quiet piano",
+            "We notice the quiet piano by the bright window",
+            "We notice the quiet note through a quiet note"
+          ]
+        ],
+        "choruses": [
+          [
+            "We meet the warm lamp in warm light",
+            "We keep the warm lamp in warm light",
+            "We catch the quiet note in the night room",
+            "We meet the quiet piano in warm light"
+          ],
+          [
+            "We hold the warm lamp in warm light",
+            "We hear the quiet piano by the quiet piano",
+            "We hear the night room till evening falls",
+            "We catch the quiet piano till evening falls"
+          ],
+          [
+            "We carry the warm lamp in warm light",
+            "We meet the evening beyond the window in warm light",
+            "We keep the night room by the quiet piano",
+            "We hold the evening beyond the window through a quiet note"
+          ]
+        ],
+        "bridges": [
+          [
+            "We carry the evening beyond the window till evening falls",
+            "We hear the quiet note under soft keys"
+          ],
+          [
+            "We catch the distant melody under soft keys",
+            "We notice the distant melody till evening falls"
+          ]
+        ]
+      }
     }
   },
   "goals": {
