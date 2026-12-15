@@ -405,7 +405,11 @@ except Exception as _e:  # pragma: no cover - depends on agent A's file
 
 def _log(msg):
     ts = datetime.datetime.now().strftime("%H:%M:%S")
-    print(f"[{ts}] {msg}", flush=True)
+    try:
+        print(f"[{ts}] {msg}", flush=True)
+    except (UnicodeEncodeError, UnicodeError):
+        safe = str(msg).encode("utf-8", "backslashreplace").decode("ascii", "backslashreplace")
+        print(f"[{ts}] {safe}", flush=True)
 
 
 # ------------------------------------------------------------------- presets --
@@ -476,21 +480,39 @@ def _fallback_phrase():
     return random.choice(P.TITLE_FALLBACK_PHRASES)
 
 
-def build_idea(goal_id, genre_id, lang, vocal_gender):
+def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hint=None):
     """Ask NeuralDeep (if present), else the fallback. Never raises."""
     goal = P.GOAL_BY_ID.get(goal_id, P.GOAL_BY_ID["mix"])
     genre = P.GENRE_BY_ID.get(genre_id, P.GENRES[0])
     if NEURALDEEP_OK and _neuraldeep is not None:
         try:
-            idea = _neuraldeep.generate_idea(
-                goal_id=goal_id,
-                goal_label=goal.get("label", goal_id),
-                genre_id=genre_id,
-                genre_label_ru=genre.get("label", genre_id),
-                genre_label_en=genre.get("label_en", genre_id),
-                lang=lang,
-                vocal_gender=vocal_gender,
-            )
+            _nd_kwargs = {}
+            if duration_sec is not None:
+                _nd_kwargs["duration_sec"] = duration_sec
+            if bpm_hint is not None:
+                _nd_kwargs["bpm_hint"] = bpm_hint
+            try:
+                idea = _neuraldeep.generate_idea(
+                    goal_id=goal_id,
+                    goal_label=goal.get("label", goal_id),
+                    genre_id=genre_id,
+                    genre_label_ru=genre.get("label", genre_id),
+                    genre_label_en=genre.get("label_en", genre_id),
+                    lang=lang,
+                    vocal_gender=vocal_gender,
+                    **_nd_kwargs,
+                )
+            except TypeError:
+                # Old neuraldeep signature without duration_sec/bpm_hint.
+                idea = _neuraldeep.generate_idea(
+                    goal_id=goal_id,
+                    goal_label=goal.get("label", goal_id),
+                    genre_id=genre_id,
+                    genre_label_ru=genre.get("label", genre_id),
+                    genre_label_en=genre.get("label_en", genre_id),
+                    lang=lang,
+                    vocal_gender=vocal_gender,
+                )
             if isinstance(idea, dict) and idea.get("caption"):
                 idea.setdefault("source", "neuraldeep")
                 idea.setdefault("language", lang)
@@ -1201,7 +1223,15 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     settings = dict(P.DEFAULT_SETTINGS)
     settings.update(mode.get("settings") or {})
 
-    idea = build_idea(goal_id, genre_id, lang, vocal_gender)
+    try:
+        _duration_sec = int(settings.get("duration") or mode.get("duration") or 120)
+    except Exception:
+        _duration_sec = 120
+    idea = build_idea(
+        goal_id, genre_id, lang, vocal_gender,
+        duration_sec=_duration_sec,
+        bpm_hint=int(pick_bpm) if pick_bpm else None,
+    )
     caption = (idea.get("caption") or "").strip()
     if pick_bpm:
         _bpm_int = int(pick_bpm)

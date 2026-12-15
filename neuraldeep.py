@@ -536,7 +536,7 @@ def _fallback_lyrics(lang: str, key: str, rng: random.Random, duration_sec=None)
 
 
 def generate_fallback(*, goal_id, goal_label, genre_id, genre_label_ru,
-                      genre_label_en, lang, vocal_gender=None) -> dict:
+                      genre_label_en, lang, vocal_gender=None, duration_sec=None) -> dict:
     """Fully offline song idea from local templates (same shape as generate_idea)."""
     if lang not in ("ru", "en", "instrumental"):
         raise ValueError(f"lang must be 'ru' | 'en' | 'instrumental', got {lang!r}")
@@ -553,29 +553,60 @@ def generate_fallback(*, goal_id, goal_label, genre_id, genre_label_ru,
     return {
         "title": title,
         "caption": caption,
-        "lyrics": _fallback_lyrics(lang, key, rng),
+        "lyrics": _fallback_lyrics(lang, key, rng, duration_sec=duration_sec),
         "language": lang,
         "source": "fallback",
     }
 
 
 # --------------------------------------------------------------------------- entry point
+_INSTRUMENTAL_RUN_RE = re.compile(
+    r"\b(?:instrumental|no\s+vocals?|no\s+singing)"
+    r"(?:\s*,\s*(?:instrumental|no\s+vocals?|no\s+singing))*\b",
+    re.IGNORECASE,
+)
+_VOCAL_SLOT_RE = re.compile(
+    r"\b(?:female|male)\b[^,.;\n]{0,30}?"
+    r"\b(?:vocals?|vocal|alto|tenor|baritone|soprano|mezzo[-\s]?soprano|contralto|countertenor)\b"
+    r"|\b(?:vocals?|vocal)\b[^,.;\n]{0,30}?\b(?:female|male|alto|tenor|baritone|soprano)\b"
+    r"|\b(?:breathy|raspy|belted|whispered)\b[^,.;\n]{0,30}?"
+    r"\b(?:vocals?|vocal|alto|tenor|baritone|soprano)\b"
+    r"|\b(?:russian|english)\b[^,.;\n]{0,30}?"
+    r"\b(?:vocals?|vocal|alto|tenor|baritone|soprano)\b"
+    r"|\b(?:alto|tenor|baritone|soprano)\b[^,.;\n]{0,20}?\b(?:vocals?|vocal)\b",
+    re.IGNORECASE,
+)
+
+
 def _ensure_vocal_tag(caption: str, lang: str, vocal_gender: str | None) -> str:
+    """Guarantee exactly one vocal/instrumental slot in caption.
+
+    Vocal: a rich slot (gender/register/language/manner + vocals/alto/tenor/...)
+    is detected by regex and left untouched -- appending the canonical phrase
+    would duplicate the slot. Only when no slot is present is the canonical
+    phrase appended.
+    Instrumental: every variant run normalises to exactly
+    'instrumental, no vocals' (appended only when absent).
+    """
+    clean = caption.strip().rstrip(".").strip()
+    if lang == "instrumental":
+        cleaned = _INSTRUMENTAL_RUN_RE.sub("instrumental, no vocals", clean)
+        cleaned = re.sub(r"(?:,\s*instrumental,\s*no\s+vocals){2,}",
+                         ", instrumental, no vocals", cleaned, flags=re.IGNORECASE)
+        cleaned = cleaned.strip().rstrip(",").strip()
+        if "instrumental, no vocals" not in cleaned.lower():
+            cleaned = f"{cleaned}, instrumental, no vocals" if cleaned else "instrumental, no vocals"
+        return cleaned
+    if _VOCAL_SLOT_RE.search(clean):
+        return clean
     canonical = _vocal_desc(lang, vocal_gender)
-    clean = caption.strip().rstrip(".")
     if canonical.lower() in clean.lower():
         return clean
-    if lang == "instrumental":
-        # Normalize partial variants like "..., instrumental, no vocals".
-        clean = re.sub(
-            r",?\s*instrumental(?:\s*,\s*no vocals(?:\s*,\s*no singing)?)?\s*$",
-            "", clean, flags=re.I,
-        ).rstrip(", ").strip()
     return f"{clean}, {canonical}" if clean else canonical
 
 
 def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_en,
-                  lang, vocal_gender=None) -> dict:
+                  lang, vocal_gender=None, duration_sec=None, bpm_hint=None) -> dict:
     """Generate a song idea via NeuralDeep; on ANY API failure return offline fallback.
 
     lang: "ru" | "en" | "instrumental" (validated; ValueError otherwise).
@@ -587,7 +618,7 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
     fallback_kwargs = dict(
         goal_id=goal_id, goal_label=goal_label, genre_id=genre_id,
         genre_label_ru=genre_label_ru, genre_label_en=genre_label_en,
-        lang=lang, vocal_gender=vocal_gender,
+        lang=lang, vocal_gender=vocal_gender, duration_sec=duration_sec,
     )
     api_key = load_key()
     if not api_key:
@@ -596,6 +627,7 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
         parsed = _call_chat(
             api_key, goal_id=goal_id, goal_label=goal_label,
             genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
+            duration_sec=duration_sec, bpm_hint=bpm_hint,
         )
     except NeuralDeepError:
         return generate_fallback(**fallback_kwargs)
