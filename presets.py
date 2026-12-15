@@ -178,7 +178,7 @@ DEFAULT_MODE = {
     "goal": "mix",
     "lang": "all",
     "genre_id": None,
-    "buffer": 3,
+    "buffer": 2,
     "turbo": False,
     "settings": dict(DEFAULT_SETTINGS),
 }

@@ -1037,9 +1037,9 @@ class RadioState:
 
     def release_pool_start(self, pool_id):
         with self.lock:
-            if self._starting > 0:
-                self._starting -= 1
             if self.pool_busy.get(pool_id) == "__starting__":
+                if self._starting > 0:
+                    self._starting -= 1
                 self.pool_busy[pool_id] = None
 
     def current_mode(self):
@@ -1136,6 +1136,11 @@ class RadioState:
         with self.lock:
             pid = pool_id or track.get("pool_id") or ACE_POOLS[0]["id"]
             self.generating_by_id[track["id"]] = track
+            # Published: the claim sentinel is replaced by the real track, so
+            # stop counting this slot in _starting (avoid double-counting the
+            # same in-flight track in try_claim_pool_start).
+            if self.pool_busy.get(pid) == "__starting__" and self._starting > 0:
+                self._starting -= 1
             self.pool_busy[pid] = track["id"]
             if pid == ACE_POOLS[0]["id"] or self.generating is None:
                 self.generating = track
@@ -1506,32 +1511,34 @@ def _make_pick(mode):
 
 
 def _run_one_on_pool(pool, mode):
-    pick = _make_pick(mode)
-    prov = {
-        "id": uuid.uuid4().hex[:12], "title": "Генерация…",
-        "genre_id": pick.get("genre_id"), "genre_label": "", "goal": mode.get("goal", "mix"),
-        "lang": pick.get("lang"), "vocal_gender": pick.get("vocal_gender"),
-        "bpm": pick.get("bpm"), "duration_sec": None, "caption": "", "lyrics": "",
-        "audio_url": None, "status": "generating", "progress": None,
-        "target_energy": pick.get("target_energy"),
-        "pool_id": pool.get("id"), "pool_port": pool.get("port"),
-        "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "ace_id": None,
-    }
-    # Label comes from presets when available; generation fills the rest.
-    g = P.GENRE_BY_ID.get(prov["genre_id"]) if hasattr(P, "GENRE_BY_ID") else None
-    if g:
-        prov["genre_label"] = g.get("label", prov["genre_id"]) or prov["genre_id"]
-    STATE.set_generating(prov, pool_id=pool.get("id"))
+    prov = None
     try:
+        pick = _make_pick(mode)
+        prov = {
+            "id": uuid.uuid4().hex[:12], "title": "Генерация…",
+            "genre_id": pick.get("genre_id"), "genre_label": "", "goal": mode.get("goal", "mix"),
+            "lang": pick.get("lang"), "vocal_gender": pick.get("vocal_gender"),
+            "bpm": pick.get("bpm"), "duration_sec": None, "caption": "", "lyrics": "",
+            "audio_url": None, "status": "generating", "progress": None,
+            "target_energy": pick.get("target_energy"),
+            "pool_id": pool.get("id"), "pool_port": pool.get("port"),
+            "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "ace_id": None,
+        }
+        # Label comes from presets when available; generation fills the rest.
+        g = P.GENRE_BY_ID.get(prov["genre_id"]) if hasattr(P, "GENRE_BY_ID") else None
+        if g:
+            prov["genre_label"] = g.get("label", prov["genre_id"]) or prov["genre_id"]
+        STATE.set_generating(prov, pool_id=pool.get("id"))
         finished = generate_one_track(mode, prov, pool=pool, pick=pick)
         STATE.finish_generating(finished)
         return finished
     except Exception as e:
-        prov["status"] = "failed"
-        prov["error"] = _safe_error_text(e)
-        prov["progress"] = None
-        STATE.finish_generating(prov)
+        if prov is not None:
+            prov["status"] = "failed"
+            prov["error"] = _safe_error_text(e)
+            prov["progress"] = None
+            STATE.finish_generating(prov)
         raise
     finally:
         STATE.release_pool_start(pool.get("id"))
