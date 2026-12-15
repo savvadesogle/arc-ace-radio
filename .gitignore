@@ -8,4 +8,7 @@ downloads/
 work/
 out-*/
 *.log
+*_resp.json
+poll.json
+mode_body.json
 .DS_Store
