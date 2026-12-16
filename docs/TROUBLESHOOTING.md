@@ -5,8 +5,10 @@
 
 1. Сервер радио жив и отдаёт состояние:
    `Invoke-RestMethod http://127.0.0.1:23800/api/radio/state`
-2. AceMusic жив на 23765 (см. «AceMusic не отвечает»).
-3. Генерация идёт на **правильной** (второй) видеокарте (см. «Не та карта»).
+2. GPU-воркер `generator_worker.py` жив и привязан к правильной карте
+   (см. «Музыка не генерируется / воркер не стартует» и «Не та карта»).
+   HTTP AceMusic на 23765 для генерации **не нужен**.
+3. Генерация идёт на **правильной** видеокарте (см. «Не та карта»).
 4. Трек не завис в `generating` (см. «Трек застрял в generating»).
 5. Браузер открыт с правильного origin и был клик Play
    (см. «CORS» и «Автовоспроизведение»).
@@ -16,11 +18,20 @@
 ```powershell
 # Порт слушается?
 Test-NetConnection 127.0.0.1 -Port 23800
-Test-NetConnection 127.0.0.1 -Port 23765
 
-# Состояние эфира одним взглядом
+# Состояние эфира одним взглядом (cache/pools/storage/history):
 Invoke-RestMethod http://127.0.0.1:23800/api/radio/state |
   ConvertTo-Json -Depth 4
+
+# Процессы-воркеры на каждый GPU:
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+  Where-Object { $_.CommandLine -match 'generator_worker\.py' } |
+  Select-Object ProcessId, CommandLine
+
+# Логи воркеров:
+Get-ChildItem .\ops\logs\generator-pool-*.log
+Get-Content .\gen-out\pool-23765\logs\lm.log -Tail 40
+Get-Content .\gen-out\pool-23765\logs\audio.log -Tail 40
 ```
 
 ---
@@ -52,30 +63,86 @@ Invoke-RestMethod http://127.0.0.1:23800/api/presets
 
 ---
 
-## 2. AceMusic не отвечает на 127.0.0.1:23765
+## 2. Музыка не генерируется / GPU-воркер не стартует
 
 **Симптом:** треки перестали генерироваться, `generating` висит или
-пуст, в логах сервера радио — ошибки подключений к 23765.
+пуст, `cache.pools_secondary_status`/`pools[].status` не `ready`, в
+логах сервера радио — `[gen] … worker start failed` / `timeout` /
+`exited during start`. Если внешний AceMusic на 23765 не запущен — это
+**нормально**: радио его больше не использует (legacy-прокси
+`/api/ace/*` просто вернёт 502/ошибку, генерации это не мешает).
 
-**Причина:** процесс AceMusic остановлен / упал / не поднялся после
-перезагрузки. Радио без него идейно живо (state отдаётся), но музыку
-генерировать некому.
+**Причина:** сервер радио сам запускает per-GPU headless-воркеры
+`generator_worker.py` под AceMusic venv python (`ACE_PYTHON`,
+`ACE_MODELS`, по одному на GPU; JSON-Lines stdin/stdout). Воркер не
+стартует или падает, если: неверный путь к `ACE_PYTHON`/`ACE_MODELS`,
+не готов runtime/модели, не импортируется пакет `acemusic`, не
+хватает прав/диска, или локальные Arc-патчи потерялись после
+обновления AceMusic. Модели грузятся **лениво при первом job**
+(прогрев ~1–2 мин на воркер; `Pipeline` создаётся сразу при старте
+воркера), поэтому первый трек после старта ждём дольше.
 
-**Проверка:**
+**Проверка (логи):**
+
+- stderr воркеров (библиотеки/трейсбеки импорта): `ops/logs/generator-pool-*.log`
+  (конкретно `ops/logs/generator-<pool_id>.log`, например
+  `generator-pool-23765.log`).
+- Логи LM-воркера: `gen-out/<pool>/logs/lm.log` (например
+  `gen-out/pool-23765/logs/lm.log`); должно быть
+  **`Found 1 Vulkan devices`** — если `Found 2 Vulkan devices`, LM
+  размазан на две карты, env `GGML_VK_VISIBLE_DEVICES` не дошёл до
+  процесса воркера.
+- Логи аудио-воркера: `gen-out/<pool>/logs/audio.log`; должна быть строка
+  **`PyTorch audio worker on xpu:0`** (для `pool-23765`) или
+  **`PyTorch audio worker on xpu:1`** (для `pool-23766`).
+- Сам сервер: `ops/logs/radio-<port>-*.out.log` / `.err.log`
+  (вывод лаунчера) и сообщения `[gen] <pool> ready pid=… audio_device=…
+  GGML=…`, `[gen] WARNING … LM may be split across GPUs`,
+  `[gen] WARNING … audio device mismatch`.
+
+Быстрый просмотр:
 
 ```powershell
-Test-NetConnection 127.0.0.1 -Port 23765
-# Любой HTTP-ответ (даже 404 на корне) означает: сервер поднялся.
-curl.exe -i http://127.0.0.1:23765/
+Get-ChildItem .\ops\logs\generator-pool-*.log | Sort-Object LastWriteTime -Descending | Select-Object -First 5
+Select-String -Path .\gen-out\pool-23765\logs\lm.log    -Pattern 'Found \d+ Vulkan devices'
+Select-String -Path .\gen-out\pool-23765\logs\audio.log -Pattern 'PyTorch audio worker on xpu'
+Select-String -Path .\gen-out\pool-23766\logs\audio.log -Pattern 'PyTorch audio worker on xpu'
+# Процессы-воркеры должны быть на каждый активный GPU:
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+  Where-Object { $_.CommandLine -match 'generator_worker\.py' } |
+  Select-Object ProcessId, CommandLine
 ```
 
-**Что делать:** primary 23765 — **external, всегда**: радио его не
-стартует и **никогда не убивает**. Запустить AceMusic его штатным
-способом (как он запускался до этого), дождаться готовности порта
-23765. `ops/start-radio.ps1` в single-режиме его не поднимает и не
-гасит — только ходит в него. Продюсер сам подхватит генерацию на
-следующем цикле — перезапуск радио не требуется. (Managed secondary
-23766 радио поднимает само только при `turbo=true`/`-Turbo`.)
+**Что проверить:**
+
+- Пары устройств в командной строке воркера и в логах:
+  - `pool-23765` (A770 …0500, без монитора) = Vulkan1 = xpu:0:
+    `GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0`;
+  - `pool-23766` (A770 …8500, с монитором, только `-Turbo`/`turbo=true`)
+    = Vulkan0 = xpu:1: `GGML_VK_VISIBLE_DEVICES=0` +
+    `--audio-device xpu:1`.
+  Пары не должны быть перепутаны (`GGML=0`+`xpu:0` или
+  `GGML=1`+`xpu:1` = «не та карта», см. раздел 3).
+- `ACE_PYTHON` и `ACE_MODELS` (env лаунчера или дефолты `server.py`):
+  файл python и каталог моделей существуют.
+- Локальные Arc-патчи в runtime AceMusic: см. [ARC_PATCHES.md](ARC_PATCHES.md)
+  и `ops/check-arc-patches.ps1` — после обновления AceMusic runtime
+  патчи теряются, и воркер LM/аудио может не подняться на XPU.
+
+**Как перезапустить:**
+
+```powershell
+cd C:\Users\uuk\.config\acemusic\ace-radio
+.\ops\stop-radio.ps1        # остановит сервер и добьёт осиротевшие generator_worker.py
+.\ops\start-radio.ps1       # single: один воркер pool-23765
+.\ops\start-radio.ps1 -Turbo  # + второй воркер pool-23766 (RADIO_TURBO_DEFAULT=1)
+```
+
+`stop-radio.ps1` проверяет владельца порта радио (python +
+`ace-radio\server.py`) и убивает оставшиеся `generator_worker.py`;
+`-StopAceMusic` нужен только для legacy-внешнего `acemusic.exe`.
+Сервер штатно сам гасит воркеры при выходе; после аварийной остановки
+добьёт `stop-radio.ps1`.
 
 ---
 
@@ -86,44 +153,50 @@ curl.exe -i http://127.0.0.1:23765/
 - `…8500` = **Vulkan0 = xpu:1** — карта с монитором.
 - `…0500` = **Vulkan1 = xpu:0** — карта без монитора.
 
-**Пары пулов жёсткие:** **23765** (primary, external, всегда) =
-`GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0` → карта …0500;
-**23766** (secondary, managed, только TURBO) =
+**Пары пулов/воркеров жёсткие:** **pool-23765** (воркер без монитора,
+всегда) = `GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0` → карта
+…0500; **pool-23766** (воркер с монитором, только TURBO) =
 `GGML_VK_VISIBLE_DEVICES=0` + `--audio-device xpu:1` → карта …8500.
-LM (llama.cpp, Q4_K_M GGUF) и аудио внутри пула сидят на **одной**
-физической карте своей пары.
+LM (llama.cpp, Q4_K_M GGUF) и аудио внутри воркера сидят на **одной**
+физической карте своей пары. Порты 23765/23766 — только id/лейблы
+пулов; HTTP AceMusic на них не требуется.
 
 **Симптом «не та карта»:** генерация аномально медленная, VRAM
-чужой карты забита, лагает рабочий стол, либо «Found 2 Vulkan
-devices» в логе LM. **Причина — перепутаны Vulkan/XPU индексы**
-(самая частая ошибка: `GGML=0`+`xpu:0` или `GGML=1`+`xpu:1` —
-LM и аудио разъехались по разным картам, или пул целиком на чужой).
+чужой карты забита, лагает рабочий стол, либо `Found 2 Vulkan devices`
+в `lm.log`. **Причина — перепутаны Vulkan/XPU индексы или env не
+дошёл** (`GGML=0`+`xpu:0` или `GGML=1`+`xpu:1` — LM и аудио уехали
+на разные карты, либо воркер целиком на чужой).
 
 **Симптом «обе карты заняты, Usage 0%»:** обе VRAM держат память,
 но GPU Usage ~0% и генерации нет. **Причина: резидентные модели двух
-AceMusic** (primary 23765 + второй процесс на 23766) лежат в VRAM
-без работы. В single-режиме это **ненормально**: порт 23766 должен
-быть свободен, вторая VRAM (…8500) пуста (~0) — второй AceMusic
-поднялся вручную/старого запуска или завис managed-процесс. В
-TURBO обе карты заняты законно только при активном claim у 23766.
+воркеров** (pool-23765 + pool-23766) лежат в VRAM без работы. В
+single-режиме это **ненормально**: воркер `pool-23766` не должен быть
+запущен, вторая VRAM (…8500) пуста (~0) — значит, включён TURBO,
+остался сирота `generator_worker.py` или в системе висит legacy
+AceMusic. В TURBO обе карты заняты законно только при активном claim
+у `pool-23766`.
 
-**Проверка по логам запуска AceMusic** (в папке логов сервиса):
+**Проверка по логам воркеров:**
 
-Для primary 23765 (`GGML=1` + `xpu:0`, карта …0500):
+Для `pool-23765` (`GGML=1` + `xpu:0`, карта …0500):
 
 ```powershell
-Select-String -Path .\lm.log    -Pattern 'Found 1 Vulkan'
-Select-String -Path .\audio.log -Pattern 'xpu:0'
+Select-String -Path .\gen-out\pool-23765\logs\lm.log    -Pattern 'Found 1 Vulkan'
+Select-String -Path .\gen-out\pool-23765\logs\audio.log -Pattern 'PyTorch audio worker on xpu:0'
 ```
 
-- `Found 1 Vulkan` есть → env `GGML_VK_VISIBLE_DEVICES=1` применился.
-  `Found 2 Vulkan` → переменная не дошла до процесса LM (индексы
-  перепутаны или env не применился).
-- В `audio.log` primary должно быть именно `xpu:0`, не `xpu:1`.
+- `Found 1 Vulkan devices` есть → env `GGML_VK_VISIBLE_DEVICES=1` применился.
+  `Found 2 Vulkan devices` → переменная не дошла до процесса LM
+  (индексы перепутаны или env не применился): LM размазан на две карты.
+- В `audio.log` `pool-23765` должно быть именно `PyTorch audio worker on xpu:0`,
+  не `xpu:1`.
 
-Для secondary 23766 (только TURBO, `GGML=0` + `xpu:1`, карта …8500) —
-зеркально: `GGML_VK_VISIBLE_DEVICES=0`, в логе аудио `xpu:1`.
-Пары `GGML=0`+`xpu:0` и `GGML=1`+`xpu:1` — всегда ошибка («не та карта»).
+Для `pool-23766` (только TURBO, `GGML=0` + `xpu:1`, карта …8500) —
+зеркально: `lm.log` → `Found 1 Vulkan devices`, `audio.log` →
+`PyTorch audio worker on xpu:1`. Пары `GGML=0`+`xpu:0` и
+`GGML=1`+`xpu:1` — всегда ошибка («не та карта»). Сервер сам
+предупреждает в логе: `[gen] WARNING <pool> LM may be split across GPUs`
+и `[gen] WARNING <pool> audio device mismatch (expected xpu:N)`.
 
 **Проверка по факту (какая карта держит память):**
 
@@ -132,15 +205,17 @@ Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage' -SampleInterval 1 -MaxSampl
 ```
 
 Виден резкий рост dedicated usage именно у адаптера карты …0500
-во время генерации primary 23765; у мониторной карты …8500
-(xpu:1 / Vulkan0) нагрузка радио быть не должно — это карта
-secondary 23766, и только при `turbo=true`.
+во время генерации `pool-23765`; у мониторной карты …8500
+(xpu:1 / Vulkan0) нагрузка радио быть не должна — это карта
+`pool-23766`, и только при `turbo=true`.
 
-**Что делать:** перезапустить AceMusic с корректным окружением
-(primary: `GGML_VK_VISIBLE_DEVICES=1` + `--audio-device xpu:0`;
-TURBO-secondary: `GGML_VK_VISIBLE_DEVICES=0` + `--audio-device xpu:1`).
-Одного лишь env на всю систему недостаточно, если LM стартует своим
-процессом — переменная нужна именно в его окружении.
+**Что делать:** `stop-radio.ps1` (добивает все `generator_worker.py`),
+затем `start-radio.ps1` (или `-Turbo`). Пары `GGML_VK_VISIBLE_DEVICES`
+и `--audio-device` задаёт `headless_generator.py` по пулу — при
+проверке убедиться, что в логах воркеров после рестарта ровно
+`Found 1 Vulkan devices` и правильный `xpu:N`. Если воркер стартует,
+но LM всё равно видит 2 карты — проверить, не запущен ли legacy
+`acemusic.exe`/старые воркеры и не переопределён ли env в консоли.
 
 ---
 
@@ -180,11 +255,14 @@ python -c "from neuraldeep import load_key; k=load_key(); print('present, len=',
 
 ## 5. Трек застрял в статусе generating
 
-**Симптом:** `generating` в state не меняется минутами, «Дальше: —»,
-очередь пуста, текущий трек доиграл — эфир молчит.
+**Симптом:** `generating`/`generating_tracks` в state не меняются
+минутами, «Дальше: —», очередь пуста, текущий трек доиграл — эфир
+молчит.
 
-**Причина:** генерация в AceMusic зависла или завершилась ошибкой, а
-сессия не дошла до готового WAV. Продюсер ждёт событий сессии.
+**Причина:** генерация в headless-воркере (`generator_worker.py`)
+зависла или завершилась ошибкой, либо воркер умер/перезапускается, а
+готовый `music.wav` не дошёл до `tracks_dir`. Сервер ждёт события
+`done`/`error` воркера (таймаут трека — 25 мин).
 
 **Проверка:**
 
@@ -192,24 +270,38 @@ python -c "from neuraldeep import load_key; k=load_key(); print('present, len=',
 # Что сейчас генерируется и сколько длится простой:
 Invoke-RestMethod http://127.0.0.1:23800/api/radio/state |
   Select-Object -ExpandProperty generating
+
+# Живы ли воркеры и к каким GPU привязаны:
+Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+  Where-Object { $_.CommandLine -match 'generator_worker\.py' } |
+  Select-Object ProcessId, CommandLine
+
+# Хвосты логов воркеров пула:
+Get-ChildItem .\gen-out\pool-* -Directory | ForEach-Object {
+  Get-Content (Join-Path $_.FullName 'logs\audio.log') -Tail 30 -ErrorAction SilentlyContinue
+  Get-Content (Join-Path $_.FullName 'logs\lm.log')    -Tail 30 -ErrorAction SilentlyContinue
+}
+Select-String -Path .\ops\logs\generator-pool-*.log -Pattern 'Traceback|error|OOM|out of memory' | Select-Object -Last 20
 ```
 
-Дальше — события именно этой сессии в AceMusic: через прокси радио
-(`/api/ace/*`) или напрямую на 23765 посмотреть events/error сессии
-и последние строки `audio.log` / лога LM: ищем traceback, OOM по VRAM,
-«device busy/lost».
+В `lm.log`/`audio.log` ищем traceback, OOM по VRAM, «device busy/lost»,
+`Found 2 Vulkan devices` (см. раздел 3).
 
 **Что делать:**
 
-- Сессия в ошибке (OOM, устройство потеряно) → перезапуск AceMusic
-  (и проверка раздела 3: не уехали ли на чужую карту).
-- AceMusic мёртв → раздел 2.
-- AceMusic жив, событий нет, GPU простаивает → сессия зависла:
-  перезапустить AceMusic; продюсер начнёт генерацию заново на
-  следующем цикле.
+- Воркер в ошибке (OOM, устройство потеряно) → `stop-radio.ps1` /
+  `start-radio.ps1` (при необходимости `-Turbo`) — перезапуск сервера
+  поднимет воркеры заново; проверить привязку к карте (разделы 2–3).
+- Воркер умер/вышел (`worker exited during generation`) → сервер сам
+  делает один retry, в TURBO — переносит задачу на второй пул; если не
+  помогло, перезапустить сервер скриптами.
+- Воркер жив, событий нет, GPU простаивает → зависшая генерация:
+  перезапустить сервер (`stop-radio.ps1` → `start-radio.ps1`).
 - Долгая генерация при пустой GPU часто значит, что LM и аудио
   дерутся за одну карту с другими задачами или стоят не на той
   карте — вернуться к разделу 3.
+- Таймаут 25 мин (`TRACK_TIMEOUT_SEC`) сам перезапустит воркер и
+  отправит трек в `failed` (+ запись в `history`).
 
 ---
 
@@ -228,9 +320,9 @@ Get-Process -Id <PID>
 ```
 
 **Что делать:** если владелец — старый/дублирующий `server.py`
-радио, остановить именно его (убедиться по имени процесса и командной
-строке, что это не AceMusic на 23765) и запустить сервер заново.
-Если порт держит посторонняя программа — освободить порт или
+радио, остановить именно его (`ops/stop-radio.ps1` проверяет
+владельца порта: python + `ace-radio\server.py`) и запустить сервер
+заново. Если порт держит посторонняя программа — освободить порт или
 перенести не нужно: 23800 зафиксирован адресом, который открывает
 пользователь, — лучше убрать конкурента с порта.
 
@@ -262,14 +354,24 @@ Get-Item "<tracks_dir>\<id>.wav"
 **Частые причины:**
 
 - Трек ещё `generating` — файла заведомо нет; это не 404-диагноз,
-  а «подождать готовности» (фронт и не должен играть такой трек).
+  а «подождать готовности» (фронт и не должен играть такой трек;
+  `audio_url` у него `null`).
 - Файл уже удалён ротацией каталога трэков (`settings.tracks_dir`;
   трек старый, вышел из удерживаемого окна) — для истории это
-  ожидаемо; фронт просто не играет его и ждёт следующий трек эфира.
+  ожидаемо: запись остаётся с `audio_url=null`; фронт просто не
+  играет её и ждёт следующий трек эфира.
+- Запись восстановлена из `state_db.json` (ready или история), но WAV
+  на диске отсутствует: ready помечается `audio_missing=true` и
+  `audio_url=null`; для played-треков истории `audio_url` мог остаться
+  от прошлого сохранения — проверить наличие файла в
+  `state.storage.tracks_dir`.
 - Каталог сменили (`tracks_drive`/`tracks_dir`, env `TRACKS_DIR`),
   а WAV при смене диска не мигрировали / смотрят не туда — сверить
   `state.storage.tracks_dir` и наличие файла именно там
   (`GET /api/presets` → `storage.drives[]` — список дисков).
+  Осиротевшие WAV в `tracks_dir` (`<12hex>.wav`, не известные
+  `state_db`) при старте/переключении каталога восстанавливаются в
+  `history` (`source="orphan-wav"`).
 - `<id>` подменён/искажён при ручном запросе (лишний `.wav.wav`,
   путь от AceMusic вместо `/audio/<id>.wav` радио).
 
@@ -282,7 +384,43 @@ env `TRACKS_DIR`. После смены диска WAV должны были м�
 
 ---
 
-## 8. Автовоспроизведение блокируется (нет звука после загрузки)
+## 8. После рестарта пропали треки/история или «сам включился TURBO»
+
+**Симптом:** перезапустили сервер, а `ready`/история пусты, либо
+наоборот — при старте поднялся второй воркер `pool-23766`, хотя
+TURBO не включали.
+
+**Причина и контракт:**
+
+- `state_db.json` (в `.gitignore`, атомарная запись) хранит
+  `{mode, turbo, tracks_dir, ready, history}`. При старте сервер
+  восстанавливает режим/настройки, `ready` и `history` (played +
+  failed); ready без WAV на диске остаётся с `audio_missing=true` и
+  `audio_url=null`; осиротевшие WAV в `tracks_dir` восстанавливаются
+  в `history`. Если файл удалён/битый — сервер стартует с пустым
+  состоянием (не падает).
+- TURBO (`turbo`) из `state_db.json` **не восстанавливается молча**:
+  действует env `RADIO_TURBO_DEFAULT` (`-Turbo` у лаунчера → `1`).
+  При расхождении сервер пишет в лог `[turbo] state_db turbo=… differs
+  from env/default …`.
+
+**Проверка:**
+
+```powershell
+Get-Content .\state_db.json -TotalCount 5
+Select-String -Path .\ops\logs\radio-23800-*.out.log -Pattern '\[state\] restored|\[turbo\]|\[storage\]'
+```
+
+**Что делать:** если история пропала — проверить, что `state_db.json`
+на месте и `state.storage.tracks_dir` тот же каталог, где лежат WAV
+(при смене каталога/диска файлы должны мигрировать). Если TURBO
+включился сам — проверить env `RADIO_TURBO_DEFAULT` в окружении
+запуска (лаунчер без `-Turbo` его удаляет) и закрыть лишний воркер
+`stop-radio.ps1` → `start-radio.ps1`.
+
+---
+
+## 9. Автовоспроизведение блокируется (нет звука после загрузки)
 
 **Симптом:** страница загрузилась, трек в плеере есть, но звука нет;
 в консоли `NotAllowedError: play() failed because the user didn't

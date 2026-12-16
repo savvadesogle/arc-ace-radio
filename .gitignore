@@ -23,3 +23,22 @@ ready1.json
 range_headers.txt
 mode_resp*.json
 played*.json
+
+# --- генерируемое и локальное состояние (добавлено вместе с инвентаризацией ARC-патчей) ---
+# состояние радио (server.py: STATE_DB_PATH и его временный файл при os.replace)
+state_db.json
+state_db.json.tmp
+# выходы генераторов: headless_generator.py (--out, по умолчанию gen-out, gen-out-smoke)
+gen-out/
+gen-out-*/
+gen-logs/
+generated/
+runs/
+# недокачанные/недописанные wav
+*.wav.part
+*.part
+# кэши python/pytest
+qa/__pycache__/
+.pytest_cache/
+# прочие временные файлы
+*.tmp

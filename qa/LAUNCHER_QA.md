@@ -1,3 +1,5 @@
+﻿# NOTE (SUPERSEDED): этот отчёт описывает старый лаунчер, который запускал acemusic.exe serve. Текущий лаунчер (headless, без acemusic.exe, GPU-воркеры поднимает server.py) — см. README.md, docs/ARCHITECTURE.md и qa/QA_CHECKLIST.md.
+
 # LAUNCHER QA — start-radio.ps1 / stop-radio.ps1
 
 - Date (UTC): 2026-12-15 23:04
@@ -22,3 +24,4 @@
 - `-NoAceMusic` correctly skips both instances, including in Turbo mode.
 - `stop-radio.ps1` leaves AceMusic alone by default; `-StopAceMusic` verifies `…\ACE Music\acemusic.exe` (unless `-Force` is also passed).
 - Residual risks (not failures): (1) UUID→Vulkan-index mapping (…0500 / …8500) lives only in comments — if Vulkan enumeration order ever changes, the scripts cannot detect it; (2) `-Force` in stop-radio deliberately bypasses identity checks.
+

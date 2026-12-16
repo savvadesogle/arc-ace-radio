@@ -20,6 +20,7 @@ Stop: Ctrl+C in its console, or  Stop-Process -Id <pid>
 import datetime
 import copy
 import ctypes
+import inspect
 import json
 import mimetypes
 import os
@@ -54,6 +55,30 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PORT_LABELS = {23765: "Vulkan1 · A770-2", 23766: "Vulkan0 · A770-1"}
 
 
+# Persistent state DB (history/ready/mode/tracks_dir), atomically rewritten
+# on finish/mark_played/update_mode so a server restart does not lose the
+# "Сегодня в эфире" history or the user's chosen tracks folder.
+STATE_DB_PATH = os.path.join(BASE_DIR, "state_db.json")
+_STATE_DB_LOCK = threading.Lock()
+
+
+def _pool_gpu_fields(port, index):
+    """Map a pool to its physical GPU (Vulkan/XPU pair must stay on one card).
+
+    A770 ...0500 (no monitor)  = Vulkan1 = xpu:0 -> pool0 (23765): GGML_VK_VISIBLE_DEVICES=1
+    A770 ...8500 (with monitor)= Vulkan0 = xpu:1 -> pool1 (23766): GGML_VK_VISIBLE_DEVICES=0
+    """
+    if port == 23766:
+        gpu = 1
+    elif port == 23765:
+        gpu = 0
+    else:
+        gpu = 1 if index == 1 else 0
+    if gpu == 1:
+        return {"gpu_index": 1, "audio_device": "xpu:1", "ggml_visible": "0"}
+    return {"gpu_index": 0, "audio_device": "xpu:0", "ggml_visible": "1"}
+
+
 def _parse_pools():
     raw = os.environ.get("ACE_POOL") or os.environ.get("ACE_BASE") \
         or "http://127.0.0.1:23765,http://127.0.0.1:23766"
@@ -70,13 +95,25 @@ def _parse_pools():
             "label": PORT_LABELS.get(port, f"ACE {parsed.hostname or url}:{port}"),
             "url": url,
             "port": port,
+            **_pool_gpu_fields(port, len(pools)),
         })
     return pools or [{"id": "pool-23765", "label": PORT_LABELS[23765],
-                      "url": "http://127.0.0.1:23765", "port": 23765}]
+                      "url": "http://127.0.0.1:23765", "port": 23765,
+                      **_pool_gpu_fields(23765, 0)}]
 
 
 ACE_POOLS = _parse_pools()
 ACE_BASE = ACE_POOLS[0]["url"]  # primary pool (proxy target, legacy name)
+# ACE_PROXY_ALLOWLIST_F05
+ACE_PROXY_EXACT_PATHS = frozenset({
+    "/api/info", "/api/presets", "/api/settings", "/api/launch",
+    "/api/models/installed", "/api/model/initialize", "/api/model/wake",
+    "/api/library", "/api/sessions",
+})
+# /api/sessions/<hex-or-uuid id>[/events|song|pcm|audio|cover|metrics]
+ACE_PROXY_SESSION_RE = re.compile(
+    r"\A/api/sessions/[0-9a-fA-F][0-9a-fA-F-]{0,127}"
+    r"(?:/(?:events|song|pcm|audio|cover|metrics))?\Z")
 PORT_ENV = int(os.environ.get("RADIO_PORT", "23800"))
 
 # ------------------------------------------------------------ tracks storage --
@@ -154,6 +191,39 @@ def _initial_tracks_dir():
 
 _current_tracks_dir = _initial_tracks_dir()
 _prev_tracks_dir = None
+
+
+def _load_state_db():
+    """Load state_db.json ({} on any error). The tracks_dir stored there is
+    validated like any user choice; it only wins if the dir exists."""
+    try:
+        with open(STATE_DB_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return data
+
+
+_PERSISTED_DB = _load_state_db()
+_saved_tracks_dir = _PERSISTED_DB.get("tracks_dir")
+if isinstance(_saved_tracks_dir, str) and _saved_tracks_dir.strip():
+    _norm, _err = _validate_tracks_path(_saved_tracks_dir)
+    if not _err and os.path.isdir(_norm):
+        _prev_tracks_dir = _current_tracks_dir
+        _current_tracks_dir = _norm
+        print(f"[storage] tracks_dir restored from state_db: {_norm}", flush=True)
+    elif not _err:
+        print(f"[storage] saved tracks_dir {_norm} missing; keeping {_current_tracks_dir}", flush=True)
+    else:
+        print(f"[storage] saved tracks_dir ignored ({_err})", flush=True)
+_db_turbo = _PERSISTED_DB.get("turbo")
+if isinstance(_db_turbo, bool):
+    _db_turbo_default = os.environ.get("RADIO_TURBO_DEFAULT", "").strip() in ("1", "true", "True")
+    if _db_turbo != _db_turbo_default:
+        print(f"[turbo] state_db turbo={_db_turbo} differs from env/default "
+              f"{_db_turbo_default}; keeping env/default (process not auto-spawned)", flush=True)
 os.makedirs(_current_tracks_dir, exist_ok=True)
 
 
@@ -287,20 +357,32 @@ ACE_PYTHON = os.environ.get("ACE_PYTHON", r"C:\Users\uuk\AppData\Local\acemusic\
 ACE_MODELS = os.environ.get("ACE_MODELS", r"C:\Users\uuk\.local\share\acemusic\models")
 ACE2_OUT = os.path.join(BASE_DIR, "ace2-outputs")
 _sec_lock = threading.Lock()
-_sec = {"proc": None, "pid": None, "managed": False, "status": "stopped", "attempts": 0, "log_fh": None}
+_sec = {"proc": None, "pid": None, "managed": False, "status": "stopped", "attempts": 0, "log_fh": None, "generation": 0}
 
 def secondary_status():
     with _sec_lock:
-        return dict(_sec)
+        data = dict(_sec)
+    proc = data.get("proc")
+    if proc is not None and data.get("status") in ("ready", "starting"):
+        try:
+            if proc.poll() is not None:
+                with _sec_lock:
+                    if _sec.get("proc") is proc:
+                        _sec.update({"status": "down", "proc": None, "pid": None, "managed": False})
+                with _sec_lock:
+                    data = dict(_sec)
+        except Exception:
+            pass
+    return data
 
 def _sec_set(**kw):
     with _sec_lock:
         _sec.update(kw)
 
 def _pool_info_ok(pool):
+    """Headless backend: a pool is usable while its per-GPU worker process is alive."""
     try:
-        st, _ = _ace_json("GET", "/api/info", timeout=3, base=pool.get("url"))
-        return st == 200
+        return GEN.is_alive(pool)
     except Exception:
         return False
 
@@ -318,6 +400,8 @@ def ensure_secondary_async():
     threading.Thread(target=_ensure_secondary, name="ensure-secondary", daemon=True).start()
 
 def _ensure_secondary():
+    """TURBO secondary: start the headless per-GPU worker for pool[1] (A770 with monitor:
+    Vulkan0 / xpu:1, GGML_VK_VISIBLE_DEVICES=0). No acemusic.exe is involved."""
     if len(ACE_POOLS) < 2:
         return
     pool = ACE_POOLS[1]
@@ -325,71 +409,74 @@ def _ensure_secondary():
         if _sec["status"] in ("starting", "ready", "external"):
             return
         _sec["status"] = "starting"
+        my_gen = _sec.get("generation", 0)
+    def _still_mine():
+        with _sec_lock:
+            return _sec.get("generation", 0) == my_gen and _sec.get("status") == "starting"
     try:
-        if _pool_info_ok(pool):
-            _sec_set(managed=False, status="external", pid=None)
-            _log(f"[turbo] secondary :{SECONDARY_PORT} already up (external, managed=False); will not kill it")
+        if not _still_mine():
             return
-        if _port_listening(SECONDARY_PORT):
-            _sec_set(managed=False, status="external", pid=None)
-            _log(f"[turbo] secondary :{SECONDARY_PORT} busy by foreign process -> external (managed=False)")
+        info = GEN.ensure_started(pool, timeout=180)
+        if not _still_mine():
+            try:
+                GEN.stop(pool)
+            except Exception:
+                pass
             return
-        logs = os.path.join(ACE2_OUT, "logs")
-        os.makedirs(logs, exist_ok=True)
-        log_path = os.path.join(logs, "acemusic-23766.log")
-        fh = open(log_path, "ab")
-        env = dict(
-            os.environ,
-            GGML_VK_VISIBLE_DEVICES="0",
-            ACEMUSIC_PYTHON=ACE_PYTHON,
-            # Cap CPU thread pools before AceMusic starts (36 threads per GPU worker).
-            OMP_WAIT_POLICY="PASSIVE",
-            OMP_NUM_THREADS="36",
-            MKL_NUM_THREADS="36",
-        )
-        args = [ACE_EXE, "serve", "--port", str(SECONDARY_PORT), "--backend", "pytorch", "--lm-backend", "cpp", "--bits", "4", "--models", ACE_MODELS, "--audio-device", "xpu:1", "--out", ACE2_OUT]
-        proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        _sec_set(proc=proc, pid=proc.pid, managed=True, status="starting", log_fh=fh, attempts=_sec.get("attempts", 0) + 1)
-        _log(f"[turbo] spawned owned secondary pid={proc.pid} port={SECONDARY_PORT} GGML=0 xpu:1 log={log_path}")
-        deadline = time.time() + 180
-        while time.time() < deadline:
-            if proc.poll() is not None:
-                _sec_set(status="down", proc=None, pid=None)
-                _log(f"[turbo] owned secondary exited early rc={proc.returncode}")
+        proc = GEN.process(pool)
+        with _sec_lock:
+            if _sec.get("generation", 0) != my_gen or _sec.get("status") != "starting":
+                try:
+                    GEN.stop(pool)
+                except Exception:
+                    pass
                 return
-            if _pool_info_ok(pool):
-                _sec_set(status="ready")
-                _log("[turbo] secondary ready")
-                STATE.wake.set()
-                return
-            time.sleep(3)
-        _sec_set(status="down")
-        _log("[turbo] secondary readiness timeout (180s) -> down")
+            _sec.update({
+                "proc": proc, "pid": getattr(proc, "pid", None), "managed": True,
+                "status": "ready", "log_fh": None,
+                "attempts": _sec.get("attempts", 0) + 1,
+            })
+        _log(f"[turbo] headless worker ready pid={getattr(proc, 'pid', None)} pool={pool.get('id')} "
+             f"GGML={pool.get('ggml_visible')} xpu={pool.get('audio_device')}")
+        STATE.wake_all()
     except Exception as e:
-        _sec_set(status="down")
-        _log(f"[turbo] ensure_secondary failed ({type(e).__name__})")
+        if _still_mine():
+            _sec_set(status="down", proc=None, pid=None, managed=False)
+        try:
+            GEN.stop(pool)
+        except Exception:
+            pass
+        _log(f"[turbo] ensure_secondary failed ({type(e).__name__}): {_safe_error_text(e)[:160]}")
 
 def stop_secondary(reason="turbo-off"):
+    """Stop the per-GPU headless worker of pool[1] (frees the second card)."""
     with _sec_lock:
+        _sec["generation"] = _sec.get("generation", 0) + 1
+        _sec["status"] = "stopped"
         proc, pid, managed = _sec.get("proc"), _sec.get("pid"), _sec.get("managed")
         fh = _sec.get("log_fh")
         _sec.update({"proc": None, "pid": None, "managed": False, "status": "stopped", "log_fh": None, "attempts": 0})
-    if managed and pid:
+    if len(ACE_POOLS) > 1:
+        pool = ACE_POOLS[1]
         try:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            _log(f"[turbo] stopped owned secondary pid={pid} ({reason})")
+            if GEN.is_alive(pool):
+                GEN.stop(pool)
+                _log(f"[turbo] stopped headless worker pool={pool.get('id')} pid={pid} ({reason})")
         except Exception as e:
-            _log(f"[turbo] taskkill owned secondary failed ({type(e).__name__})")
-    elif not managed:
-        _log(f"[turbo] secondary is external/not-owned; not killing ({reason})")
+            _log(f"[turbo] stop headless worker failed ({type(e).__name__})")
     if fh:
         try: fh.close()
         except Exception: pass
-    STATE.wake.set()
+    STATE.wake_all()
 
 def normalize_sampler(v):
     s = str(v).strip().lower() if v is not None else ""
     return s if s in {"ab3", "midpoint", "euler16", "euler", "euler50"} else "ab3"
+
+# Canonical steps per sampler: applied in update_mode when a sampler arrives
+# without an explicit steps value.
+SAMPLER_DEFAULT_STEPS = {"ab3": 15, "midpoint": 16, "euler16": 16,
+                         "euler": 16, "euler50": 50}
 
 SETTLED_STATUSES = {"complete", "paused", "stopped", "failed"}
 TRACK_TIMEOUT_SEC = 25 * 60          # per-track generation timeout (25 min)
@@ -399,6 +486,78 @@ MAX_PLAYED_KEPT = 30                 # cleanup trigger: played > 30 or files > ~
 MAX_FILES_KEPT = 30
 HISTORY_KEEP = 60                    # in-memory history cap (records only, files pruned)
 
+
+# --------------------------------------------------------------- persistence --
+# state_db.json: {"mode": {...}, "turbo": bool, "tracks_dir": str,
+#                 "ready": [track...], "history": [track...]}
+# Written atomically (tmp + os.replace) by RadioState._save_db() under the
+# state lock, called at the end of finish_generating / mark_played /
+# update_mode (and prune when it nulled audio_urls).
+
+def _wav_duration_for_db(path):
+    try:
+        with wave.open(path, "rb") as w:
+            frames = w.getnframes()
+            rate = w.getframerate() or 1
+            return round(frames / rate, 2)
+    except Exception:
+        return None
+
+
+def _orphan_histories_from_dir(tracks_dir, known_ids):
+    """On-disk WAV recovery for restarted servers / switched folders.
+
+    Every <12hex>.wav in tracks_dir whose id is not in known_ids becomes a
+    played history record: title from the id, created_at from the file mtime,
+    duration from the WAV header (None when unreadable). genre_id stays None
+    (the front renders a fallback icon/label for it) and lang None ('—').
+    Ordered oldest mtime first, matching live append order.
+    """
+    out = []
+    try:
+        names = os.listdir(tracks_dir)
+    except Exception:
+        return out
+    for name in names:
+        m = re.fullmatch(r"([0-9a-f]{12})\.wav", name, re.IGNORECASE)
+        if not m:
+            continue
+        tid = m.group(1).lower()
+        if tid in known_ids:
+            continue
+        path = os.path.join(tracks_dir, name)
+        try:
+            mtime = os.path.getmtime(path)
+        except Exception:
+            continue
+        out.append((mtime, {
+            "id": tid,
+            "title": f"Трек {tid}",
+            "genre_id": None,
+            "genre_label": None,
+            "goal": None,
+            "lang": None,
+            "vocal_gender": None,
+            "bpm": None,
+            "duration_sec": _wav_duration_for_db(path),
+            "requested_duration_sec": None,
+            "started_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "caption": "",
+            "lyrics": "",
+            "audio_url": f"/audio/{tid}.wav",
+            "status": "played",
+            "created_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "played_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "ace_id": None,
+            "error": None,
+            "source": "orphan-wav",
+            "pool_id": None,
+            "pool_port": None,
+            "target_energy": None,
+            "progress": None,
+        }))
+    out.sort(key=lambda kv: kv[0])
+    return [rec for _, rec in out]
 # ---------------------------------------------------------------- NeuralDeep --
 # Imported defensively. Only this server calls it (and only via neuraldeep.py).
 try:
@@ -430,6 +589,24 @@ def _log(msg):
     except (UnicodeEncodeError, UnicodeError):
         safe = str(msg).encode("utf-8", "backslashreplace").decode("ascii", "backslashreplace")
         print(f"[{ts}] {safe}", flush=True)
+
+
+# Headless per-GPU generator manager (no acemusic.exe serve in the critical path).
+sys.path.insert(0, BASE_DIR)
+try:
+    from headless_generator import GeneratorManager, GeneratorError as _GeneratorError  # noqa: E402
+    GEN = GeneratorManager(
+        BASE_DIR, ACE_PYTHON, ACE_MODELS, os.path.join(BASE_DIR, "generator_worker.py"), log_fn=_log,
+    )
+except Exception as _e:  # pragma: no cover - keep server importable for tests
+    _GeneratorError = RuntimeError
+    class _MissingGen:
+        def _fail(self, *a, **kw):
+            raise RuntimeError(f"headless generator unavailable: {type(_e).__name__}: {_e}")
+        is_alive = status = ensure_started = health = generate = stop = stop_all = discard = _fail
+        process = lambda self, *a, **kw: None
+    GEN = _MissingGen()
+    print(f"[gen] headless generator import failed ({type(_e).__name__}); generation disabled", flush=True)
 
 
 # ------------------------------------------------------------------- presets --
@@ -511,28 +688,27 @@ def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hin
                 _nd_kwargs["duration_sec"] = duration_sec
             if bpm_hint is not None:
                 _nd_kwargs["bpm_hint"] = bpm_hint
+            _call_kwargs = dict(
+                goal_id=goal_id,
+                goal_label=goal.get("label", goal_id),
+                genre_id=genre_id,
+                genre_label_ru=genre.get("label", genre_id),
+                genre_label_en=genre.get("label_en", genre_id),
+                lang=lang,
+                vocal_gender=vocal_gender,
+            )
+            # Check the signature once instead of catching TypeError, which
+            # would repeat a live NeuralDeep call on an unrelated error.
             try:
-                idea = _neuraldeep.generate_idea(
-                    goal_id=goal_id,
-                    goal_label=goal.get("label", goal_id),
-                    genre_id=genre_id,
-                    genre_label_ru=genre.get("label", genre_id),
-                    genre_label_en=genre.get("label_en", genre_id),
-                    lang=lang,
-                    vocal_gender=vocal_gender,
-                    **_nd_kwargs,
-                )
-            except TypeError:
-                # Old neuraldeep signature without duration_sec/bpm_hint.
-                idea = _neuraldeep.generate_idea(
-                    goal_id=goal_id,
-                    goal_label=goal.get("label", goal_id),
-                    genre_id=genre_id,
-                    genre_label_ru=genre.get("label", genre_id),
-                    genre_label_en=genre.get("label_en", genre_id),
-                    lang=lang,
-                    vocal_gender=vocal_gender,
-                )
+                _sig = inspect.signature(_neuraldeep.generate_idea)
+                _params = _sig.parameters
+                _has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in _params.values())
+                if not _has_var_kw:
+                    _call_kwargs = {k: v for k, v in _call_kwargs.items() if k in _params}
+                    _nd_kwargs = {k: v for k, v in _nd_kwargs.items() if k in _params}
+            except (TypeError, ValueError):
+                pass
+            idea = _neuraldeep.generate_idea(**_call_kwargs, **_nd_kwargs)
             if isinstance(idea, dict) and idea.get("caption"):
                 idea.setdefault("source", "neuraldeep")
                 idea.setdefault("language", lang)
@@ -710,10 +886,34 @@ def _as_int(v):
     return None
 
 
+MIN_TRACK_DURATION_SEC = 180
+MAX_TRACK_DURATION_SEC = 540
+
+
+def _min_duration_sec(settings):
+    """settings.duration is a MINIMUM: clamp 180..540, junk/bool/missing -> 180."""
+    v = _as_int(settings.get("duration")) if isinstance(settings, dict) else None
+    return _clamp(v, MIN_TRACK_DURATION_SEC, MAX_TRACK_DURATION_SEC) if v is not None else MIN_TRACK_DURATION_SEC
+
+
+def _choose_requested_duration_sec(settings, *sources, rng=None):
+    """Uniform random int in [max(180, settings.duration), 540]; honours an
+    already-chosen requested_duration_sec from track/pick (raised to minimum)."""
+    lo = _min_duration_sec(settings)
+    for src in sources:
+        if isinstance(src, dict):
+            v = _as_int(src.get("requested_duration_sec"))
+            if v is not None:
+                return _clamp(max(v, lo), MIN_TRACK_DURATION_SEC, MAX_TRACK_DURATION_SEC)
+    r = rng if rng is not None else random
+    return r.randint(lo, MAX_TRACK_DURATION_SEC)
+
+
 def _valid_settings(settings, base):
     """Invalid values keep base (old/default); sampler normalized as before."""
     out = dict(base) if isinstance(base, dict) else {}
     if not isinstance(settings, dict):
+        out["duration"] = _min_duration_sec(out)
         return out
     if settings.get("seed") is not None:
         v = _as_int(settings["seed"])
@@ -725,8 +925,8 @@ def _valid_settings(settings, base):
             out["steps"] = v
     if settings.get("duration") is not None:
         v = _as_int(settings["duration"])
-        if v is not None and 60 <= v <= 240:
-            out["duration"] = v
+        if v is not None:
+            out["duration"] = _clamp(v, MIN_TRACK_DURATION_SEC, MAX_TRACK_DURATION_SEC)
     if settings.get("redo") is not None:
         v = _as_int(settings["redo"])
         if v in (12, 16, 32):
@@ -741,6 +941,10 @@ def _valid_settings(settings, base):
             out["cfg_scale"] = float(v)
     if settings.get("sampler") is not None:
         out["sampler"] = normalize_sampler(settings["sampler"])
+    # Sampler/steps pairing is canonical everywhere (including restore):
+    # ab3=15, midpoint/euler16/euler=16, euler50=50.
+    out["sampler"] = normalize_sampler(out.get("sampler", "ab3"))
+    out["steps"] = SAMPLER_DEFAULT_STEPS.get(out["sampler"], 15)
     # crossfade_sec: int/float 0..12 (clamped); garbage -> default 6.
     if settings.get("crossfade_sec") is not None:
         v = settings["crossfade_sec"]
@@ -908,7 +1112,22 @@ class RadioState:
         self.pool_busy = {p["id"]: None for p in ACE_POOLS}  # pool_id -> track_id
         self._starting = 0       # pools claimed but track not yet published
         self.history = []      # played (and failed) tracks, newest last
-        self.wake = threading.Event()
+        try:
+            self._restore_from_db(_PERSISTED_DB)
+        except Exception as _e:
+            print(f"[state] restore from state_db failed ({type(_e).__name__}); starting empty", flush=True)
+        # Per-pool wake events: a single shared Event loses wakeups when
+        # one worker clears it before the others re-check.
+        self._wake_by_pool = {p["id"]: threading.Event() for p in ACE_POOLS}
+        # Legacy alias (primary pool event); prefer wake_pool/wait_pool.
+        self.wake = self._wake_by_pool[ACE_POOLS[0]["id"]]
+        self._pick_counter = 0   # monotonic pick_seq source (under lock)
+        # Resume pick_seq after a restart: restored ready/history keep their old
+        # sequence numbers, so new picks must start above the highest one.
+        for _t in list(self.ready) + list(self.history):
+            _seq = _t.get("pick_seq") if isinstance(_t, dict) else None
+            if isinstance(_seq, int) and not isinstance(_seq, bool) and _seq > self._pick_counter:
+                self._pick_counter = _seq
         # Sequencing state (PLAYBOOK): last picks + arc position.
         self.seq_lock = threading.Lock()
         self.seq_history = []        # [{genre,lang,gender,energy,bpm,target_energy}]
@@ -918,81 +1137,216 @@ class RadioState:
         _seed = (self.mode.get("settings") or {}).get("seed", -1)
         self.rng = random.Random(_seed if isinstance(_seed, int) and _seed >= 0 else None)
 
+    # -- persistence ---------------------------------------------------------
+    def _restore_from_db(self, db):
+        """Restore mode/settings, ready (WAVs present in the CURRENT tracks_dir;
+        missing audio is kept but marked unavailable) and history (played +
+        failed) from state_db.json,
+        then recover orphan WAVs on disk as played history records.
+        Turbo is deliberately NOT restored: main() applies the
+        env/default logic, so a saved turbo=True never silently spawns
+        the secondary process on boot."""
+        if not isinstance(db, dict):
+            return
+        mode = db.get("mode") if isinstance(db.get("mode"), dict) else {}
+        if mode.get("goal") in P.GOAL_BY_ID:
+            self.mode["goal"] = mode["goal"]
+        if mode.get("lang") in ("all", "ru", "en", "instrumental"):
+            self.mode["lang"] = mode["lang"]
+        if "genre_id" in mode:
+            gid = mode.get("genre_id")
+            if gid is None or gid in P.GENRE_BY_ID:
+                self.mode["genre_id"] = gid
+        _buf = _as_int(mode.get("buffer"))
+        if _buf is not None:
+            self.mode["buffer"] = max(1, min(5, _buf))
+        if isinstance(mode.get("settings"), dict):
+            merged = _valid_settings(mode["settings"], dict(P.DEFAULT_MODE["settings"]))
+            if "diversity" in mode["settings"]:
+                merged["diversity"] = _valid_diversity(
+                    mode["settings"].get("diversity"), base=merged.get("diversity"))
+            self.mode["settings"] = merged
+        tdir = get_tracks_dir()
+        seen = set()
+        for t in db.get("history") or []:
+            if not isinstance(t, dict) or not t.get("id"):
+                continue
+            if t.get("status") not in ("played", "failed") or t["id"] in seen:
+                continue
+            seen.add(t["id"])
+            self.history.append(copy.deepcopy(t))
+        restored_ready = 0
+        for t in db.get("ready") or []:
+            if not isinstance(t, dict) or not t.get("id") or t["id"] in seen:
+                continue
+            seen.add(t["id"])
+            rec = copy.deepcopy(t)
+            rec["status"] = "ready"
+            if os.path.isfile(os.path.join(tdir, f"{t['id']}.wav")):
+                rec["audio_url"] = f"/audio/{t['id']}.wav"
+                rec.pop("audio_missing", None)
+            else:
+                # Keep the record, but mark it unavailable instead of silently losing it.
+                rec["audio_url"] = None
+                rec["audio_missing"] = True
+            self.ready.append(rec)
+            restored_ready += 1
+        orphans = _orphan_histories_from_dir(tdir, seen)
+        self.history.extend(orphans)
+        if db.get("history") or db.get("ready") or orphans:
+            print(f"[state] restored history={len(self.history)} ready={restored_ready} "
+                  f"orphans={len(orphans)} tracks_dir={tdir}", flush=True)
+
+    def recover_orphans(self):
+        """Recover WAVs unknown to history/ready (call after a tracks_dir
+        switch; at boot _restore_from_db already did this pass)."""
+        with self.lock:
+            seen = {t.get("id") for t in self.ready + self.history if t.get("id")}
+            orphans = _orphan_histories_from_dir(get_tracks_dir(), seen)
+            if orphans:
+                self.history.extend(orphans)
+                self._save_db_locked()
+                print(f"[state] recovered {len(orphans)} orphan WAV(s) from {get_tracks_dir()}", flush=True)
+
+    def _save_db_locked(self):
+        """Atomic snapshot write. Caller MUST hold self.lock. Never raises:
+        a failed save must not break generation/playback."""
+        try:
+            data = {
+                "mode": {
+                    "goal": self.mode.get("goal"),
+                    "lang": self.mode.get("lang"),
+                    "genre_id": self.mode.get("genre_id"),
+                    "buffer": self.mode.get("buffer"),
+                    "settings": copy.deepcopy(self.mode.get("settings") or {}),
+                },
+                "turbo": bool(self.mode.get("turbo", False)),
+                "tracks_dir": get_tracks_dir(),
+                "ready": copy.deepcopy(self.ready),
+                "history": copy.deepcopy(self.history[-HISTORY_KEEP:]),
+            }
+            # Strip transient progress, then write tmp + os.replace.
+            for _t in data["ready"] + data["history"]:
+                if isinstance(_t, dict):
+                    _t["progress"] = None
+            raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            with _STATE_DB_LOCK:
+                tmp = STATE_DB_PATH + ".tmp"
+                with open(tmp, "wb") as f:
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, STATE_DB_PATH)
+        except Exception as _e:
+            print(f"[state] save_db failed ({type(_e).__name__})", flush=True)
+
+    # -- wake helpers ------------------------------------------------------
+    def wake_event(self, pool_id):
+        ev = self._wake_by_pool.get(pool_id)
+        if ev is None:
+            ev = threading.Event()
+            self._wake_by_pool[pool_id] = ev
+        return ev
+
+    def wake_pool(self, pool_id):
+        self.wake_event(pool_id).set()
+
+    def wake_all(self):
+        for ev in list(self._wake_by_pool.values()):
+            ev.set()
+
+    def wait_pool(self, pool_id, timeout=None):
+        # Fallback timeout stays even when woken: callers re-check under lock.
+        return self.wake_event(pool_id).wait(timeout=timeout)
+
+    def clear_pool(self, pool_id):
+        self.wake_event(pool_id).clear()
+
     # -- snapshots ---------------------------------------------------------
     def snapshot(self):
+        # Under lock: only grab refs/counters/mode copy. Deepcopy of tracks,
+        # _port_listening probes and storage_state() run AFTER release so a
+        # slow disk/network never blocks workers holding STATE.lock.
         with self.lock:
             turbo_on = bool(self.mode.get("turbo", False))
             try:
                 buf_target = max(0, int(self.mode.get("buffer", 3)))
             except Exception:
                 buf_target = 3
-            gen_tracks = list(self.generating_by_id.values()) or (
+            mode_goal = self.mode["goal"]
+            mode_lang = self.mode["lang"]
+            mode_genre = self.mode["genre_id"]
+            mode_buffer = self.mode["buffer"]
+            settings_ref = self.mode["settings"]
+            ready_ref = list(self.ready)
+            history_ref = list(self.history[-HISTORY_KEEP:])
+            gen_tracks_ref = list(self.generating_by_id.values()) or (
                 [self.generating] if self.generating else [])
             primary_id = self.pool_busy.get(ACE_POOLS[0]["id"])
-            gen_primary = self.generating_by_id.get(primary_id) or (
-                gen_tracks[0] if gen_tracks else None)
+            gen_primary_ref = self.generating_by_id.get(primary_id) or (
+                gen_tracks_ref[0] if gen_tracks_ref else None)
+            pool_busy_copy = dict(self.pool_busy)
+            starting_count = self._starting
+            gen_ids = set(self.generating_by_id.keys())
 
-            def _copy(obj):
-                for _ in range(3):
-                    try:
-                        return copy.deepcopy(obj)
-                    except Exception:
-                        time.sleep(0.01)
-                return obj
-
-            sec = secondary_status() if len(ACE_POOLS) > 1 else {"status": "stopped", "managed": False, "proc": None}
-            sec_status = sec.get("status") or "stopped"
-            sec_managed = bool(sec.get("managed"))
-            _proc = sec.get("proc")
-            if sec_managed and _proc is not None:
+        def _copy(obj):
+            for _ in range(5):
                 try:
-                    if _proc.poll() is not None:
-                        sec_managed = False
-                        if sec_status not in ("starting", "ready"):
-                            sec_status = "down"
+                    return copy.deepcopy(obj)
+                except RuntimeError:
+                    time.sleep(0.01)
                 except Exception:
-                    pass
-            if sec_status == "stopped" and len(ACE_POOLS) > 1 and _port_listening(ACE_POOLS[1]["port"]):
-                sec_status, sec_managed = "external", False
-            if sec_status == "external" and len(ACE_POOLS) > 1 and not _port_listening(ACE_POOLS[1]["port"]):
-                sec_status, sec_managed = "stopped", False
-            pools_out = []
-            for idx, p in enumerate(ACE_POOLS if turbo_on else ACE_POOLS[:1]):
-                cur = self.pool_busy.get(p["id"])
-                busy = cur is not None and cur in self.generating_by_id
-                if idx == 0:
-                    pstatus, pmanaged = ("ready" if _port_listening(p["port"]) else "down"), False
-                else:
-                    pstatus, pmanaged = sec_status, sec_managed
-                pools_out.append({
-                    "id": p["id"], "label": p["label"], "port": p["port"],
-                    "busy": busy, "current_track_id": cur if busy else None,
-                    "status": pstatus, "managed": pmanaged,
-                })
-            return {
-                "mode": {
-                    "goal": self.mode["goal"],
-                    "lang": self.mode["lang"],
-                    "genre_id": self.mode["genre_id"],
-                    "buffer": self.mode["buffer"],
-                    "turbo": turbo_on,
-                    "settings": copy.deepcopy(self.mode["settings"]),
-                },
-                "cache": {
-                    "ready_count": len(self.ready),
-                    "generating_count": len(gen_tracks),
-                    "buffer_target": buf_target,
-                    "pools_secondary_status": sec_status,
-                },
-                "pools": pools_out,
-                "storage": storage_state(),
-                "now_playing": _copy(self.ready[0]) if self.ready else None,
-                "ready": _copy(list(self.ready)),
-                "generating": _copy(gen_primary),
-                "generating_tracks": _copy(gen_tracks),
-                "history": _copy(list(self.history[-HISTORY_KEEP:])),
-            }
+                    time.sleep(0.01)
+            return obj
 
+        sec = secondary_status() if len(ACE_POOLS) > 1 else {"status": "stopped", "managed": False, "proc": None}
+        sec_status = sec.get("status") or "stopped"
+        sec_managed = bool(sec.get("managed"))
+        _proc = sec.get("proc")
+        if sec_managed and _proc is not None:
+            try:
+                if _proc.poll() is not None:
+                    sec_managed = False
+                    sec_status = "down"
+            except Exception:
+                pass
+        pools_out = []
+        for idx, p in enumerate(ACE_POOLS if turbo_on else ACE_POOLS[:1]):
+            cur = pool_busy_copy.get(p["id"])
+            busy = cur is not None and cur in gen_ids
+            if idx == 0:
+                pstatus, pmanaged = GEN.status(p), False
+            else:
+                pstatus, pmanaged = sec_status, sec_managed
+            pools_out.append({
+                "id": p["id"], "label": p["label"], "port": p["port"],
+                "busy": busy, "current_track_id": cur if busy else None,
+                "status": pstatus, "managed": pmanaged,
+            })
+        return {
+            "mode": {
+                "goal": mode_goal,
+                "lang": mode_lang,
+                "genre_id": mode_genre,
+                "buffer": mode_buffer,
+                "turbo": turbo_on,
+                "settings": _copy(settings_ref),
+            },
+            "cache": {
+                "ready_count": len(ready_ref),
+                "generating_count": len(gen_tracks_ref),
+                "buffer_target": buf_target,
+                "starting_count": starting_count,
+                "pools_secondary_status": sec_status,
+            },
+            "pools": pools_out,
+            "storage": storage_state(),
+            "now_playing": _copy(ready_ref[0]) if ready_ref else None,
+            "ready": _copy(ready_ref),
+            "generating": _copy(gen_primary_ref),
+            "generating_tracks": _copy(gen_tracks_ref),
+            "history": _copy(history_ref),
+        }
     def ready_plus_generating(self):
         with self.lock:
             gen_n = len(self.generating_by_id) if self.generating_by_id \
@@ -1042,6 +1396,24 @@ class RadioState:
                     self._starting -= 1
                 self.pool_busy[pool_id] = None
 
+    def transfer_generating_pool(self, track_id, from_pool_id, to_pool):
+        """TURBO fallback: move an in-flight generating track to the other free pool."""
+        to_pool_id = to_pool.get("id")
+        with self.lock:
+            if not to_pool_id or self.pool_busy.get(to_pool_id) is not None:
+                return False
+            if self.pool_busy.get(from_pool_id) == track_id:
+                self.pool_busy[from_pool_id] = None
+            self.pool_busy[to_pool_id] = track_id
+            t = self.generating_by_id.get(track_id)
+            if t is not None:
+                t["pool_id"] = to_pool_id
+                t["pool_port"] = to_pool.get("port")
+            if self.generating is not None and self.generating.get("id") == track_id:
+                self.generating["pool_id"] = to_pool_id
+                self.generating["pool_port"] = to_pool.get("port")
+            return True
+
     def current_mode(self):
         with self.lock:
             return {
@@ -1055,6 +1427,7 @@ class RadioState:
 
     # -- mutations ---------------------------------------------------------
     def update_mode(self, payload):
+        storage_choice = None
         with self.lock:
             m = self.mode
             old_goal = m.get("goal")
@@ -1080,6 +1453,9 @@ class RadioState:
                     if "diversity" in settings:
                         merged["diversity"] = _valid_diversity(
                             settings.get("diversity"), base=merged.get("diversity"))
+                    if settings.get("sampler") is not None and settings.get("steps") is None:
+                        merged["steps"] = SAMPLER_DEFAULT_STEPS.get(
+                            merged.get("sampler"), 15)
                     m["settings"] = merged
                 # Storage: tracks_dir/tracks_drive at top level OR in settings.
                 # Bad values keep the previous directory (server never falls).
@@ -1091,13 +1467,7 @@ class RadioState:
                     "tracks_drive": payload.get("tracks_drive", _st.get("tracks_drive")),
                 }
                 if _choice.get("tracks_dir") is not None or _choice.get("tracks_drive") is not None:
-                    _path, _err = _resolve_storage_choice(_choice)
-                    if _err:
-                        _log(f"[storage] mode tracks ignored ({_err}); keeping {get_tracks_dir()}")
-                    elif _path:
-                        _ok, _e2 = set_tracks_dir(_path)  # migration inside
-                        if not _ok:
-                            _log(f"[storage] switch failed ({_e2}); keeping {get_tracks_dir()}")
+                    storage_choice = _choice
             # Turbo lifecycle transitions (never block the HTTP handler).
             new_turbo = bool(m.get("turbo", False))
             if new_turbo and not old_turbo:
@@ -1117,7 +1487,20 @@ class RadioState:
                     self.sleep_prev_bpm = None
                     if seed_changed:
                         self.rng = random.Random(new_seed)
-        self.wake.set()
+        # Storage migration copies WAV files: keep it OUTSIDE STATE.lock so
+        # snapshot/claim/progress never stall for seconds/minutes.
+        if storage_choice is not None:
+            _path, _err = _resolve_storage_choice(storage_choice)
+            if _err:
+                _log(f"[storage] mode tracks ignored ({_err}); keeping {get_tracks_dir()}")
+            elif _path:
+                _ok, _e2 = set_tracks_dir(_path)  # migration inside set_tracks_dir
+                if not _ok:
+                    _log(f"[storage] switch failed ({_e2}); keeping {get_tracks_dir()}")
+        with self.lock:
+            self._save_db_locked()
+        self.wake_all()
+        self.recover_orphans()
 
     def mark_played(self, track_id):
         with self.lock:
@@ -1125,15 +1508,19 @@ class RadioState:
                 if t.get("id") == track_id:
                     t = self.ready.pop(i)
                     t["status"] = "played"
+                    t["played_at"] = t.get("played_at") or datetime.datetime.now().isoformat(timespec="seconds")
                     self.history.append(t)
                     break
             else:
                 # idempotent: already played / unknown id -> no-op
                 pass
-        self.wake.set()
+            self._save_db_locked()
+        self.wake_all()
 
     def set_generating(self, track, pool_id=None):
         with self.lock:
+            if not track.get("started_at"):
+                track["started_at"] = datetime.datetime.now().isoformat(timespec="seconds")
             pid = pool_id or track.get("pool_id") or ACE_POOLS[0]["id"]
             self.generating_by_id[track["id"]] = track
             # Published: the claim sentinel is replaced by the real track, so
@@ -1168,10 +1555,23 @@ class RadioState:
                     self.pool_busy.get(ACE_POOLS[0]["id"])) or (
                     next(iter(self.generating_by_id.values()), None))
             track["progress"] = None
+            track.setdefault("started_at", track.get("created_at") or datetime.datetime.now().isoformat(timespec="seconds"))
             if track.get("status") == "ready":
-                self.ready.append(track)
+                seq = track.get("pick_seq")
+                if isinstance(seq, int) and not isinstance(seq, bool):
+                    _idx = len(self.ready)
+                    for _i, _t in enumerate(self.ready):
+                        _s = _t.get("pick_seq") if isinstance(_t, dict) else None
+                        if isinstance(_s, int) and not isinstance(_s, bool) and _s > seq:
+                            _idx = _i
+                            break
+                    self.ready.insert(_idx, track)
+                else:
+                    self.ready.append(track)
             elif track.get("status") in ("failed", "played"):
                 self.history.append(track)
+            self._save_db_locked()
+        self.wake_all()
 
     def prune(self):
         """Delete oldest played WAVs when played>30 or files>30. Records stay."""
@@ -1204,6 +1604,9 @@ class RadioState:
                         continue
             with self.lock:
                 t["audio_url"] = None
+        if victims:
+            with self.lock:
+                self._save_db_locked()
         # also trim any stray oldest files with no record overlap (rare)
         try:
             files = [f for f in os.listdir(tdir) if f.endswith(".wav")]
@@ -1301,11 +1704,11 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         pick_target_energy = None
     genre = P.GENRE_BY_ID.get(genre_id, P.GENRES[0])
     settings = _valid_settings(mode.get("settings") or {}, dict(P.DEFAULT_SETTINGS))
+    prov_started_at = (track.get("started_at") if isinstance(track, dict) else None) or datetime.datetime.now().isoformat(timespec="seconds")
 
-    try:
-        _duration_sec = int(settings.get("duration") or mode.get("duration") or 120)
-    except Exception:
-        _duration_sec = 120
+    with STATE.seq_lock:
+        _duration_sec = _choose_requested_duration_sec(settings, track, pick, mode.get("settings"), rng=STATE.rng)
+    requested_duration_sec = _duration_sec
     idea = build_idea(
         goal_id, genre_id, lang, vocal_gender,
         duration_sec=_duration_sec,
@@ -1314,15 +1717,20 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     caption = (idea.get("caption") or "").strip()
     if pick_bpm:
         _bpm_int = int(pick_bpm)
-        if re.search(r"\d+\s*BPM", caption, re.I):
-            caption = re.sub(r"\d+(\s*BPM)", f"{_bpm_int}\\1", caption, count=1, flags=re.I)
+        if re.search(r"\d+(?:\.\d+)?(\s*BPM)", caption, re.I):
+            caption = re.sub(r"\d+(?:\.\d+)?(\s*BPM)", f"{_bpm_int}\\1", caption, flags=re.I)
         else:
             caption = f"{caption}, {_bpm_int} BPM" if caption else f"{_bpm_int} BPM"
     lyrics = (idea.get("lyrics") or "").strip()
     title = (idea.get("title") or "").strip()
-    source_lang = idea.get("language") or lang
-    if source_lang not in ("ru", "en", "instrumental"):
+    if lang in ("ru", "en"):
         source_lang = lang
+    elif lang == "instrumental":
+        source_lang = "instrumental"
+    else:
+        source_lang = idea.get("language") or lang
+        if source_lang not in ("ru", "en", "instrumental"):
+            source_lang = lang
 
     if track is None:
         track = {}
@@ -1337,6 +1745,8 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         "vocal_gender": vocal_gender,
         "bpm": int(pick_bpm) if pick_bpm else None,
         "duration_sec": None,
+        "requested_duration_sec": requested_duration_sec,
+        "started_at": track.get("started_at") or prov_started_at,
         "caption": caption,
         "lyrics": lyrics,
         "audio_url": None,
@@ -1353,17 +1763,15 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     _log(f"gen start id={track_id} pool={pool.get('id')}:{pool.get('port')} genre={genre_id} lang={lang} "
          f"title={track['title'][:60]!r} caption={caption[:90]!r}")
 
-    # ---- create AceMusic session -------------------------------------------
-    try:
-        duration = int(settings.get("duration") or 120)
-    except Exception:
-        duration = 120
+    # ---- headless per-GPU generation (no acemusic.exe / no HTTP) -----------
+    duration = requested_duration_sec
     payload = {
         "caption": caption,
         "lyrics": lyrics,
         "abc": False,
         "music": True,
         "streaming": False,
+        "fixed_window": True,
         "duration": duration,
         "seed": settings.get("seed", -1),
         "sampler": normalize_sampler(settings.get("sampler", "ab3")),
@@ -1372,65 +1780,58 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         "score_batch": settings.get("score_batch", 4),
         "cfg_scale": 1.0,
         "concurrency": 1,
-        "batch": 1,
     }
     if source_lang in ("ru", "en"):
         payload["language"] = source_lang
     if pick_bpm:
         payload["bpm"] = int(pick_bpm)
     # plan_caption intentionally NOT sent.
-    status, sess = _ace_json("POST", "/api/sessions", payload, timeout=60, base=base)
-    ace_id = sess.get("id") if isinstance(sess, dict) else None
-    if status >= 400 or not ace_id:
-        raise RuntimeError(f"AceMusic session create failed HTTP {status}")
-    track["ace_id"] = ace_id
-    song = (sess.get("song") or {}) if isinstance(sess, dict) else {}
-    if not title and song.get("title"):
-        track["title"] = str(song["title"]).strip() or track["title"]
+    def _on_progress(ev):
+        prog = _normalize_progress({"stage": ev.get("stage"), "current": ev.get("current"),
+                                    "total": ev.get("total")})
+        if prog is not None:
+            track["progress"] = prog
+            STATE.set_progress(track_id, prog)
 
-    # ---- poll events until settled -----------------------------------------
-    since = 0
-    meta = {}
-    final_status = None
-    deadline = time.time() + TRACK_TIMEOUT_SEC
-    while True:
-        if time.time() > deadline:
-            raise TimeoutError(f"generation timeout after {TRACK_TIMEOUT_SEC}s (ace {ace_id})")
-        status, data = _ace_json(
-            "GET", f"/api/sessions/{ace_id}/events?since={since}&progress=1", timeout=30, base=base)
-        if status >= 400:
-            raise RuntimeError(f"events poll HTTP {status}")
-        live_prog = _normalize_progress(data.get("progress") if isinstance(data, dict) else None)
-        if live_prog is not None:
-            track["progress"] = live_prog
-            STATE.set_progress(track_id, live_prog)
-        events = data.get("events") or []
-        for ev in events:
-            if not isinstance(ev, dict):
-                continue
-            seq = ev.get("seq")
-            if isinstance(seq, int) and seq >= since:
-                since = seq + 1
-            kind = ev.get("event")
-            ev_prog = _normalize_progress(ev.get("progress")) if ev.get("progress") else None
-            if ev_prog is not None:
-                track["progress"] = ev_prog
-                STATE.set_progress(track_id, ev_prog)
-            if kind == "metadata":
-                meta = ev
-            elif kind == "error":
-                raise RuntimeError(f"AceMusic error event (ace {ace_id})")
-        # settled?
-        st = (data.get("status") or "").lower()
-        if st in SETTLED_STATUSES:
-            final_status = st
+    result = None
+    last_exc = None
+    for attempt in range(2):
+        try:
+            result = GEN.generate(pool, track_id, payload, progress_cb=_on_progress,
+                                  timeout=TRACK_TIMEOUT_SEC)
             break
-        # also check session snapshot occasionally via last seen status above;
-        # sleep between polls
-        time.sleep(POLL_INTERVAL_SEC)
-
-    if final_status != "complete":
-        raise RuntimeError("AceMusic session did not complete")
+        except Exception as exc:
+            last_exc = exc
+            transient = bool(getattr(exc, "transient", False))
+            if attempt == 0 and transient:
+                _log(f"gen retry id={track_id} pool={pool.get('id')} ({_safe_error_text(exc)[:120]})")
+                time.sleep(2)
+                continue
+            if transient and STATE.is_turbo() and len(ACE_POOLS) > 1:
+                other = next((p for p in ACE_POOLS if p.get("id") != pool.get("id")), None)
+                if other is not None and STATE.transfer_generating_pool(track_id, pool.get("id"), other):
+                    _log(f"gen fallback id={track_id} {pool.get('id')} -> {other.get('id')}")
+                    pool = other
+                    track["pool_id"] = pool.get("id")
+                    track["pool_port"] = pool.get("port")
+                    try:
+                        result = GEN.generate(pool, track_id, payload, progress_cb=_on_progress,
+                                              timeout=TRACK_TIMEOUT_SEC)
+                        break
+                    except Exception as exc2:
+                        last_exc = exc2
+            raise
+    if result is None:
+        raise last_exc or RuntimeError("generation failed")
+    ace_id = str(result.get("session_id") or track_id)
+    track["ace_id"] = ace_id
+    meta = result.get("metadata") if isinstance(result.get("metadata"), dict) else {}
+    wav_src = result.get("wav")
+    session_dir = result.get("session_dir")
+    if not wav_src or not os.path.isfile(wav_src):
+        if session_dir:
+            GEN.discard(pool, session_dir)
+        raise RuntimeError("headless generator returned no wav file")
     track["progress"] = None
 
     # ---- metadata -> bpm/duration/title ------------------------------------
@@ -1455,30 +1856,28 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     if not track["title"]:
         track["title"] = f"{genre.get('label', genre_id)} · {_fallback_phrase()}"
 
-    # ---- download WAV (retry a couple of times on 404/409) ------------------
-    out_path = os.path.join(get_tracks_dir(), f"{track_id}.wav")
-    last_err = None
-    for attempt in range(5):
+    # ---- publish WAV into the current tracks dir (atomic replace) ----------
+    out_dir = get_tracks_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, f"{track_id}.wav")
+    tmp_path = out_path + ".part"
+    try:
         try:
-            status, raw = _ace_request("GET", f"/api/sessions/{ace_id}/wav", timeout=120, base=base)
-        except Exception as e:
-            last_err = e
-            time.sleep(2)
-            continue
-        if status == 200 and raw:
-            with open(out_path, "wb") as f:
-                f.write(raw)
-            break
-        last_err = RuntimeError(f"wav HTTP {status}")
-        if status in (404, 409) and attempt < 4:
-            time.sleep(2)
-            continue
-        raise RuntimeError(f"wav download failed HTTP {status}")
-    else:
-        raise RuntimeError("wav download failed")
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+        try:
+            os.replace(wav_src, tmp_path)
+        except Exception:
+            shutil.move(wav_src, tmp_path)
+        os.replace(tmp_path, out_path)
+    finally:
+        if session_dir:
+            GEN.discard(pool, session_dir)
 
     if track["duration_sec"] is None:
-        track["duration_sec"] = _wav_duration_sec(out_path)
+        track["duration_sec"] = result.get("duration_sec") or _wav_duration_sec(out_path)
     track["audio_url"] = f"/audio/{track_id}.wav"
     track["status"] = "ready"
     _log(f"gen done  id={track_id} pool={pool.get('id')}:{pool.get('port')} ace={ace_id} bpm={track['bpm']} "
@@ -1514,13 +1913,22 @@ def _run_one_on_pool(pool, mode):
     prov = None
     try:
         pick = _make_pick(mode)
+        with STATE.lock:
+            STATE._pick_counter += 1
+            pick["pick_seq"] = STATE._pick_counter
+        _pick_settings = _valid_settings(mode.get("settings") or {}, dict(P.DEFAULT_SETTINGS))
+        with STATE.seq_lock:
+            pick["requested_duration_sec"] = _choose_requested_duration_sec(_pick_settings, rng=STATE.rng)
         prov = {
             "id": uuid.uuid4().hex[:12], "title": "Генерация…",
             "genre_id": pick.get("genre_id"), "genre_label": "", "goal": mode.get("goal", "mix"),
             "lang": pick.get("lang"), "vocal_gender": pick.get("vocal_gender"),
             "bpm": pick.get("bpm"), "duration_sec": None, "caption": "", "lyrics": "",
+            "requested_duration_sec": pick.get("requested_duration_sec"),
+            "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "audio_url": None, "status": "generating", "progress": None,
             "target_energy": pick.get("target_energy"),
+            "pick_seq": pick.get("pick_seq"),
             "pool_id": pool.get("id"), "pool_port": pool.get("port"),
             "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "ace_id": None,
@@ -1545,10 +1953,10 @@ def _run_one_on_pool(pool, mode):
 
 
 def pool_worker(pool):
-    """One producer worker per AceMusic pool.
+    """One producer worker per GPU pool (headless generator_worker.py per GPU).
 
     Non-turbo: only pool[0]'s worker generates. Turbo: every pool worker
-    generates on its own backend; whichever finishes immediately takes the
+    generates on its own GPU; whichever finishes immediately takes the
     next track while total ready+generating < buffer.
     """
     _log(f"pool worker started id={pool.get('id')} port={pool.get('port')} url={pool.get('url')}")
@@ -1558,40 +1966,52 @@ def pool_worker(pool):
             is_primary = pool.get("id") == ACE_POOLS[0]["id"]
             active = STATE.is_turbo() or is_primary
             if not active:
-                STATE.wake.wait(timeout=1.0)
-                STATE.wake.clear()
+                STATE.wait_pool(pool.get("id"), timeout=1.0)
+                STATE.clear_pool(pool.get("id"))
                 continue
-            if not _pool_info_ok(pool):
-                if not is_primary and STATE.is_turbo():
-                    _sec_st = secondary_status().get("status")
-                    if _sec_st in ("stopped", "down"):
-                        ensure_secondary_async()
-                STATE.wake.wait(timeout=_backoff)
-                STATE.wake.clear()
+            if is_primary:
+                if not GEN.is_alive(pool):
+                    try:
+                        GEN.ensure_started(pool, timeout=60)
+                    except Exception as e:
+                        _log(f"pool worker {pool.get('id')}: generator start failed "
+                             f"({type(e).__name__}): {_safe_error_text(e)[:140]}")
+                        STATE.wait_pool(pool.get("id"), timeout=_backoff)
+                        STATE.clear_pool(pool.get("id"))
+                        _backoff = min(10.0, _backoff * 1.5 if _backoff else 2.0)
+                        continue
+                    _backoff = 2.0
+            elif not GEN.is_alive(pool):
+                _sec_st = secondary_status().get("status") if STATE.is_turbo() else "stopped"
+                if STATE.is_turbo() and _sec_st in ("stopped", "down"):
+                    ensure_secondary_async()
+                wait_s = 1.0 if STATE.is_turbo() and _sec_st == "starting" else _backoff
+                STATE.wait_pool(pool.get("id"), timeout=wait_s)
+                STATE.clear_pool(pool.get("id"))
                 _backoff = min(10.0, _backoff * 1.5 if _backoff else 2.0)
                 continue
             _backoff = 2.0
             if STATE.ready_plus_generating() >= STATE.buffer_target():
-                STATE.wake.wait(timeout=1.0)
-                STATE.wake.clear()
+                STATE.wait_pool(pool.get("id"), timeout=1.0)
+                STATE.clear_pool(pool.get("id"))
                 continue
 
             # Atomically claim this pool (and a buffer slot) before the
             # potentially slow idea call, so turbo workers cannot overshoot.
             if not STATE.try_claim_pool_start(pool.get("id")):
-                STATE.wake.wait(timeout=1.0)
-                STATE.wake.clear()
+                STATE.wait_pool(pool.get("id"), timeout=1.0)
+                STATE.clear_pool(pool.get("id"))
                 continue
             try:
                 mode = STATE.current_mode()
                 _run_one_on_pool(pool, mode)
-            except Exception:
-                raise
+            finally:
+                STATE.release_pool_start(pool.get("id"))
             STATE.prune()
         except Exception as e:
             _log(f"pool worker {pool.get('id')}: track failed ({type(e).__name__}); pausing {ERROR_PAUSE_SEC}s")
-            STATE.wake.wait(timeout=ERROR_PAUSE_SEC)
-            STATE.wake.clear()
+            STATE.wait_pool(pool.get("id"), timeout=ERROR_PAUSE_SEC)
+            STATE.clear_pool(pool.get("id"))
             try:
                 STATE.prune()
             except Exception:
@@ -1774,7 +2194,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "bad request body"}, err)
                 return
             STATE.update_mode(payload)
-            STATE.wake.set()
+            STATE.wake_all()
             self._send_json(STATE.snapshot())
         elif path == "/api/radio/played":
             payload, err = self._read_json_body()
@@ -1784,7 +2204,7 @@ class Handler(BaseHTTPRequestHandler):
             tid = payload.get("id") or payload.get("track_id")
             if tid:
                 STATE.mark_played(str(tid))
-            STATE.wake.set()
+            STATE.wake_all()
             self._send_json(STATE.snapshot())
         elif path.startswith("/api/ace/"):
             self._proxy(path, parsed.query)
@@ -1869,12 +2289,44 @@ class Handler(BaseHTTPRequestHandler):
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         self._send_bytes(body, "audio/wav", status=status, extra_headers=headers)
 
+    def _send_not_found(self):
+        if self.command == "HEAD":
+            body = b'{"error": "not found"}'
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            origin = self._allowed_origin()
+            if origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return
+        self._send_json({"error": "not found"}, 404)
+
+    def do_PUT(self):
+        self._send_not_found()
+
+    def do_DELETE(self):
+        self._send_not_found()
+
+    def do_PATCH(self):
+        self._send_not_found()
+
+    def do_HEAD(self):
+        self._send_not_found()
+
     def _proxy(self, path, query):
         # /api/ace/<rest>?<qs> -> ACE_BASE/api/<rest>?<qs>
+        # ACE_PROXY_ALLOWLIST_F05: strict method+path allowlist, rest -> 404
         rest = path[len("/api/ace"):]  # starts with /
-        target = "/api" + rest + (f"?{query}" if query else "")
+        upstream_path = "/api" + rest
+        if self.command not in ("GET", "POST") or (
+                upstream_path not in ACE_PROXY_EXACT_PATHS
+                and not ACE_PROXY_SESSION_RE.match(upstream_path)):
+            self._send_not_found()
+            return
+        target = upstream_path + (f"?{query}" if query else "")
         body = None
-        if self.command in ("POST", "PUT", "PATCH"):
+        if self.command == "POST":
             body, err = self._read_body(1024 * 1024)
             if err:
                 self._send_json({"error": "bad request body"}, err)
@@ -1927,7 +2379,7 @@ def main():
         ensure_secondary_async()
     start_all_workers()
     _log(f"neuro-radio listening on http://127.0.0.1:{port}  "
-         f"(ace={ACE_BASE}, neuraldeep={'on' if NEURALDEEP_OK else 'fallback'}, "
+         f"(generator=headless, neuraldeep={'on' if NEURALDEEP_OK else 'fallback'}, "
          f"tracks={get_tracks_dir()})")
     print(f"RADIO_PORT={port}", flush=True)
     try:
@@ -1937,6 +2389,10 @@ def main():
     finally:
         try:
             stop_secondary("radio-shutdown")
+        except Exception:
+            pass
+        try:
+            GEN.stop_all()
         except Exception:
             pass
         server.shutdown()

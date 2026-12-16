@@ -76,6 +76,8 @@ var els = {
   setRedo: $('setRedo'),
   setScoreBatch: $('setScoreBatch'),
   setDuration: $('setDuration'),
+  setCrossfade: $('setCrossfade'),
+  crossfadeVal: $('crossfadeVal'),
   setTurbo: $('setTurbo'),
   setDivEnabled: $('setDivEnabled'),
   setDivCooldown: $('setDivCooldown'),
@@ -132,6 +134,9 @@ var state = {
   _drivesSig: '',
   lastServerTurbo: undefined,
   lastServerDiversityKey: undefined,
+  crossfadeDirty: false,     // пользователь крутит слайдер склейки, ждём подтверждения сервера
+  crossfadeUserSet: false,   // пользователь хоть раз тронул слайдер (для старого сервера без поля)
+  lastServerCrossfade: undefined,
   favorites: loadFavorites(),
   serverOk: true,
   pollTimer: null,
@@ -140,15 +145,96 @@ var state = {
   replayTrack: null,       // повторный проигрыватель истории (не эфирный трек)
   replaying: false,
   playedSent: {},          // защита от дублей POST /played по одному id
+  advancing: false,        // guard от двойного skip/advance
   eqOn: true,
   eqPreset: 'flat',
   eqGains: EQ_PRESETS.flat.slice(),
   settingsDirty: false
 };
 
+// Кроссфейд: объект существует до любых обращений в
+// loadTrackIntoPlayer/skip/seek (иначе ReferenceError валит poll).
+// Движок (maybeStartCrossfade/finishCrossfade/freeze/resume) — в секции плеера.
+var crossfade = {
+  active: false, paused: false,
+  fromTrack: null, toTrack: null,
+  durSec: 0, progress: 0, startCtx: 0, token: 0, timer: null,
+  doneFromId: null, useGraph: false,
+  lastSwapId: null, lastSwapFromId: null
+};
+var suppressPauseUntil = 0;
+function suppressPauseBriefly() { suppressPauseUntil = Date.now() + 700; }
+
+function volFromSlider() {
+  // 0 — валидное значение: только NaN откатываем к 0.8.
+  var v = parseFloat(els.vol ? els.vol.value : '');
+  if (isNaN(v)) v = 0.8;
+  return Math.max(0, Math.min(1, v));
+}
+
+function resetDeckGains() {
+  if (!audioGraph.ready || !audioGraph.ctx) return;
+  var now = audioGraph.ctx.currentTime;
+  try {
+    if (audioGraph.curGain) {
+      audioGraph.curGain.gain.cancelScheduledValues(now);
+      audioGraph.curGain.gain.setTargetAtTime(1, now, 0.01);
+    }
+    if (audioGraph.nextGain) {
+      audioGraph.nextGain.gain.cancelScheduledValues(now);
+      audioGraph.nextGain.gain.setTargetAtTime(0, now, 0.01);
+    }
+  } catch (e) { /* noop */ }
+}
+
+function pauseNextPlayer() {
+  try { els.nextPlayer.pause(); } catch (e) { /* noop */ }
+}
+
+function cancelCrossfade(resetNext) {
+  var had = crossfade.active || crossfade.paused;
+  crossfade.token++;
+  if (crossfade.timer) { clearTimeout(crossfade.timer); crossfade.timer = null; }
+  crossfade.active = false;
+  crossfade.paused = false;
+  crossfade.fromTrack = null;
+  crossfade.toTrack = null;
+  crossfade.durSec = 0;
+  crossfade.progress = 0;
+  crossfade.useGraph = false;
+  crossfade.doneFromId = null;
+  crossfade.lastSwapId = null;
+  crossfade.lastSwapFromId = null;
+  resetDeckGains();
+  // next-дека не должна продолжать играть после отмены склейки —
+  // даже если граф WebAudio не поднялся (fallback) и had уже сброшен.
+  if (had) suppressPauseBriefly();
+  pauseNextPlayer();
+  if (resetNext !== false) {
+    try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
+  }
+}
+
 /* ============================ Утилиты ============================ */
 
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+function trackStartIso(t) {
+  if (!t) return null;
+  return t.played_at || t.started_at || t.created_at || null;
+}
+
+function trackStartTime(t) {
+  var iso = trackStartIso(t);
+  if (!iso) return null;
+  var d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function trackStartKey(t, idx) {
+  var d = trackStartTime(t);
+  return d ? d.getTime() * 1000000 - (idx || 0) : -(idx || 0);
+}
 
 function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) return '0:00';
@@ -337,10 +423,16 @@ function applyServerState(s) {
 function pollState() {
   return apiGet('/api/radio/state')
     .then(function (s) {
+      // Сервер ответил — локальные ошибки рендера/плеера не должны рисовать баннер «не отвечает».
       setServerOk(true);
-      applyServerState(s);
-      // Игрок: если эфир сменил трек, а пользователь просил играть — запускаем.
-      ensurePlaybackTrack();
+      try {
+        applyServerState(s);
+        // Игрок: если эфир сменил трек, а пользователь просил играть — запускаем.
+        // ensurePlaybackTrack сам уважает replay (state.replaying -> return).
+        ensurePlaybackTrack();
+      } catch (e) {
+        if (window.console && console.error) console.error('applyServerState/ensurePlaybackTrack', e);
+      }
     })
     .catch(function () {
       setServerOk(false);
@@ -358,8 +450,56 @@ function startPolling() {
 // Сервер (особенно старый) может прислать AB3/Midpoint/Euler16 — в select
 // значения только lowercase, иначе value="" и дальше уйдёт пустой sampler.
 function normalizeSamplerValue(v) {
-  var s = String(v || '').toLowerCase();
-  return (s === 'midpoint' || s === 'euler16') ? s : 'ab3';
+  var s = String(v || '').trim().toLowerCase();
+  // Синхронизировано с allowlist сервера: ab3 / midpoint / euler16 / euler / euler50.
+  if (s === 'midpoint' || s === 'euler16' || s === 'euler' || s === 'euler50') return s;
+  return 'ab3';
+}
+
+function clampCrossfade(value) {
+  var n = parseInt(value, 10);
+  if (isNaN(n)) n = 3;
+  return Math.max(0, Math.min(12, n));
+}
+
+var DURATION_MIN_OPTIONS = [180, 240, 300, 360, 420, 480, 540];
+
+function normalizeDuration(value) {
+  // Минимум 180 сек (3 мин); junk/пусто/<180 -> 180; >540 -> 540.
+  // Нестандартное значение округляем вверх до ближайшей опции, чтобы не понизить
+  // серверный минимум молча (например 511 -> 540).
+  var n = parseInt(value, 10);
+  if (isNaN(n) || n < 180) return 180;
+  if (n > 540) return 540;
+  for (var i = 0; i < DURATION_MIN_OPTIONS.length; i++) {
+    if (DURATION_MIN_OPTIONS[i] >= n) return DURATION_MIN_OPTIONS[i];
+  }
+  return 540;
+}
+
+function readDurationFromUi() {
+  return els.setDuration ? normalizeDuration(els.setDuration.value) : 180;
+}
+
+function defaultCrossfadeForTrack(t) {
+  var lang = t && t.lang ? t.lang : (state.mode ? state.mode.lang : null);
+  return lang === 'instrumental' ? 6 : 3;
+}
+
+function readCrossfadeFromUi() {
+  return els.setCrossfade ? clampCrossfade(els.setCrossfade.value) : 3;
+}
+
+function syncCrossfadeLabel() {
+  if (els.crossfadeVal) els.crossfadeVal.textContent = String(readCrossfadeFromUi());
+}
+
+function getCrossfadeSec() {
+  if (state.crossfadeDirty || state.crossfadeUserSet) return readCrossfadeFromUi();
+  var s = state.mode && state.mode.settings;
+  if (s && typeof s.crossfade_sec === 'number') return clampCrossfade(s.crossfade_sec);
+  if (s && typeof s.crossfade === 'number') return clampCrossfade(s.crossfade);
+  return defaultCrossfadeForTrack(state.nowPlaying);
 }
 
 function currentModeFromUi() {
@@ -389,7 +529,8 @@ function currentModeFromUi() {
       steps: steps,
       redo: parseInt(els.setRedo.value, 10) || 16,
       score_batch: parseInt(els.setScoreBatch.value, 10) || 4,
-      duration: parseInt(els.setDuration.value, 10) || 120,
+      duration: readDurationFromUi(),
+      crossfade_sec: readCrossfadeFromUi(),
       diversity: readDiversityFromUi(),
       tracks_drive: storageUi.drive,
       tracks_dir: storageUi.tracks_dir
@@ -402,12 +543,16 @@ function postMode(partial) {
   if (partial) {
     Object.keys(partial).forEach(function (k) { mode[k] = partial[k]; });
   }
-  state.settingsDirty = false;
+  // dirty НЕ снимаем здесь: снимает только syncModeUi, когда сервер подтвердил значения.
   return apiPost('/api/radio/mode', mode)
     .then(function (s) {
       setServerOk(true);
-      if (s) applyServerState(s);
-      else pollState();
+      try {
+        if (s) applyServerState(s);
+        else pollState();
+      } catch (e) {
+        if (window.console && console.error) console.error('postMode applyServerState', e);
+      }
       return s;
     })
     .catch(function () {
@@ -788,6 +933,19 @@ function syncModeUi() {
     b.classList.toggle('is-active', b.dataset.id === state.mode.lang);
   });
   // Настройки из сервера — только если пользователь сейчас их не крутит.
+  // dirty снимаем только здесь: серверные значения совпали с UI.
+  if (state.settingsDirty && state.mode.settings) {
+    var sc0 = state.mode.settings;
+    var ok0 = true;
+    if (typeof sc0.seed === 'number' && Number(sc0.seed) !== Number(els.setSeed.value)) ok0 = false;
+    if (sc0.sampler && normalizeSamplerValue(sc0.sampler) !== normalizeSamplerValue(els.setSampler.value)) ok0 = false;
+    if (typeof sc0.steps === 'number' && Number(sc0.steps) !== Number(els.setSteps.value)) ok0 = false;
+    if (typeof sc0.redo === 'number' && Number(sc0.redo) !== Number(els.setRedo.value)) ok0 = false;
+    if (typeof sc0.score_batch === 'number' && Number(sc0.score_batch) !== Number(els.setScoreBatch.value)) ok0 = false;
+    if (sc0.duration !== undefined && sc0.duration !== null && sc0.duration !== '' && normalizeDuration(sc0.duration) !== readDurationFromUi()) ok0 = false;
+    if (typeof state.mode.buffer === 'number' && Number(state.mode.buffer) !== Number(els.setBuffer.value)) ok0 = false;
+    if (ok0) state.settingsDirty = false;
+  }
   if (!state.settingsDirty && state.mode.settings) {
     var s = state.mode.settings;
     if (typeof s.seed === 'number') els.setSeed.value = s.seed;
@@ -795,7 +953,22 @@ function syncModeUi() {
     if (typeof s.steps === 'number') els.setSteps.value = s.steps;
     if (typeof s.redo === 'number') els.setRedo.value = s.redo;
     if (typeof s.score_batch === 'number') els.setScoreBatch.value = s.score_batch;
-    if (typeof s.duration === 'number') els.setDuration.value = s.duration;
+    if (s.duration !== undefined && s.duration !== null && s.duration !== '') els.setDuration.value = normalizeDuration(s.duration);
+    if (els.setCrossfade && s.crossfade_sec !== undefined && s.crossfade_sec !== null && s.crossfade_sec !== '') {
+      var serverCf = clampCrossfade(s.crossfade_sec);
+      state.lastServerCrossfade = serverCf;
+      if (!state.crossfadeDirty) els.setCrossfade.value = serverCf;
+      if (serverCf === readCrossfadeFromUi()) state.crossfadeDirty = false;
+      syncCrossfadeLabel();
+    }
+  }
+  // Старый сервер без crossfade_sec: локальный default по языку текущего трека.
+  if (els.setCrossfade && !state.crossfadeDirty && !state.crossfadeUserSet) {
+    var serverSettingsCf = state.mode.settings || {};
+    if (serverSettingsCf.crossfade_sec === undefined || serverSettingsCf.crossfade_sec === null || serverSettingsCf.crossfade_sec === '') {
+      els.setCrossfade.value = defaultCrossfadeForTrack(state.nowPlaying);
+      syncCrossfadeLabel();
+    }
   }
   if (typeof state.mode.buffer === 'number' && !state.settingsDirty) {
     els.setBuffer.value = state.mode.buffer;
@@ -957,7 +1130,7 @@ function renderNextLabel() {
     els.nextLabel.textContent = 'Повтор — эфир продолжается сам по себе';
     return;
   }
-  var next = state.ready[0] || state.generating;
+  var next = nextTrack() || state.generating;
   if (next) {
     els.nextLabel.textContent = 'Дальше: ' + (next.title || 'трек');
   } else {
@@ -1174,10 +1347,18 @@ function setPlayIconFromAudio() {
 
 function loadTrackIntoPlayer(track, autoplay) {
   if (!track || !track.audio_url) return false;
+  if (crossfade.active || crossfade.paused) {
+    var cfFrom = crossfade.fromTrack;
+    var cfTo = crossfade.toTrack;
+    var isFrom = cfFrom && String(track.id) === String(cfFrom.id);
+    var isTo = cfTo && String(track.id) === String(cfTo.id);
+    if (!isFrom && !isTo) cancelCrossfade(true);
+  }
   if (els.player.dataset.trackId === String(track.id) && els.player.getAttribute('src')) {
     if (autoplay && els.player.paused) safePlay();
     return true;
   }
+  suppressPauseBriefly();
   els.player.dataset.trackId = String(track.id);
   els.player.src = track.audio_url;
   els.player.load();
@@ -1197,6 +1378,10 @@ function ensurePlaybackTrack() {
   // Пользователь нажал play раньше, чем сервер принёс первый трек.
   if (state.replaying) return;
   var t = state.nowPlaying;
+  // Во время кроссфейда сервер мог уже переключить now_playing на целевой трек —
+  // не грузим его в main раньше времени: swap сделает finishCrossfade.
+  if (t && (crossfade.active || crossfade.paused) && crossfade.toTrack && String(t.id) === String(crossfade.toTrack.id)) return;
+  if (t && crossfade.lastSwapId && String(els.player.dataset.trackId) === String(crossfade.lastSwapId) && crossfade.lastSwapFromId && String(t.id) === String(crossfade.lastSwapFromId)) return;
   if (t && t.audio_url) {
     if (els.player.dataset.trackId !== String(t.id)) {
       loadTrackIntoPlayer(t, state.playIntent);
@@ -1211,17 +1396,30 @@ function userPausedFlag() { return pausedByUser; }
 
 function startReplay(track) {
   if (!track || !track.audio_url) return;
+  if (crossfade.active || crossfade.paused) cancelCrossfade(true);
+  ensureAudioGraph();
+  if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
+    audioGraph.ctx.resume().catch(function () {});
+  }
   state.replaying = true;
   state.replayTrack = track;
   state.playIntent = true;
   pausedByUser = false;
-  renderPlayerHead();
-  if (track.id !== els.player.dataset.trackId) {
-    els.player.dataset.trackId = '__replay__';
+  suppressPauseBriefly();
+  // dataset = реальный id трека: иначе ended-guard и playBtn не узнают деку.
+  if (els.player.dataset.trackId === String(track.id) && els.player.getAttribute('src')) {
+    try { els.player.currentTime = 0; } catch (e) { /* noop */ }
+  } else {
+    els.player.dataset.trackId = String(track.id);
+    // Важно: не затираем played для эфирного трека — просто играем файл снова.
+    els.player.src = track.audio_url;
+    els.player.load();
   }
-  // Важно: не затираем played для эфирного трека — просто играем файл снова.
-  els.player.src = track.audio_url;
-  els.player.load();
+  renderPlayerHead();
+  renderNextLabel();
+  lastHistoryKey = '';
+  renderHistory();
+  // play() синхронно внутри клика (user gesture) — иначе браузер может заблокировать.
   safePlay();
 }
 
@@ -1229,6 +1427,10 @@ function stopReplayToLive() {
   state.replaying = false;
   state.replayTrack = null;
   lastShownTrackId = null;
+  crossfade.doneFromId = null;
+  crossfade.lastSwapId = null;
+  crossfade.lastSwapFromId = null;
+  suppressPauseBriefly();
   var t = state.nowPlaying;
   if (t && t.audio_url) {
     els.player.dataset.trackId = '';
@@ -1238,7 +1440,22 @@ function stopReplayToLive() {
   renderNextLabel();
 }
 
+function findTrackById(id) {
+  if (id == null) return null;
+  var pools = [state.nowPlaying, state.generating, state.replayTrack];
+  var i, j, t;
+  for (i = 0; i < pools.length; i++) { t = pools[i]; if (t && String(t.id) === String(id)) return t; }
+  var lists = [state.ready, state.history];
+  for (i = 0; i < lists.length; i++) {
+    for (j = 0; j < lists[i].length; j++) { t = lists[i][j]; if (t && String(t.id) === String(id)) return t; }
+  }
+  return null;
+}
+
 function markPlayedAndAdvance(finishedTrack) {
+  if (state.advancing) return;
+  state.advancing = true;
+  setTimeout(function () { state.advancing = false; }, 4000);
   var id = finishedTrack ? finishedTrack.id : null;
   var wasReplay = state.replaying;
 
@@ -1246,19 +1463,21 @@ function markPlayedAndAdvance(finishedTrack) {
     state.playedSent[String(id)] = true;
     apiPost('/api/radio/played', { id: id })
       .then(function (s) {
+        state.advancing = false;
         if (s) { applyServerState(s); ensurePlaybackTrack(); }
         else pollState();
       })
-      .catch(function () { setServerOk(false); pollState(); });
+      .catch(function () { state.advancing = false; setServerOk(false); pollState(); });
   }
 
   if (wasReplay) {
+    state.advancing = false;
     stopReplayToLive();
     return;
   }
 
   // Оптимистично: сразу следующий готовый трек (если есть).
-  if (didAdvanceLocally(finishedTrack)) return;
+  if (didAdvanceLocally(finishedTrack)) { state.advancing = false; return; }
 
   state.playIntent = !els.player.paused || state.playIntent;
   pollState();
@@ -1273,6 +1492,7 @@ function didAdvanceLocally(finishedTrack) {
 function playNextReady(finishedId) {
   for (var i = 0; i < state.ready.length; i++) {
     var t = state.ready[i];
+    if (!t) continue;
     if (finishedId != null && String(t.id) === String(finishedId)) continue;
     if (!t.audio_url) continue;
     // Пропускаем уже сыгранный сервером now_playing — на нём мы висели.
@@ -1285,19 +1505,242 @@ function playNextReady(finishedId) {
   return false;
 }
 
-function maybePreloadNext() {
+function peekNextReadyTrack() {
   var next = state.ready[0] || null;
   if (state.nowPlaying && state.ready.length && String(state.ready[0].id) === String(state.nowPlaying.id)) {
     next = state.ready[1] || null;
   }
+  return next;
+}
+
+// Общий следующий трек для preload, подписи «Дальше» и кроссфейда.
+function nextTrack() {
+  return peekNextReadyTrack();
+}
+
+function maybePreloadNext() {
+  var next = nextTrack();
   if (!next || !next.audio_url) return;
   if (state.preloadedId === String(next.id)) return;
   state.preloadedId = String(next.id);
+  els.nextPlayer.dataset.trackId = String(next.id);
   els.nextPlayer.src = next.audio_url;
   try { els.nextPlayer.load(); } catch (e) { /* noop */ }
 }
 
+/* ---- Кроссфейд: триггер в timeupdate главной деки, played только после swap ---- */
+function equalPowerRamps(curGain, nextGain, t0, dur, fromProg) {
+  var steps = 24, i, p, cur, nxt;
+  for (i = 0; i <= steps; i++) {
+    p = Math.max(0, Math.min(1, (fromProg * dur + (dur * i) / steps) / dur));
+    cur = Math.cos(p * Math.PI / 2);
+    nxt = Math.sin(p * Math.PI / 2);
+    curGain.gain.setValueAtTime(cur, t0 + (dur * i) / steps);
+    nextGain.gain.setValueAtTime(nxt, t0 + (dur * i) / steps);
+  }
+}
+function scheduleCrossfadeFinish(token, ms) {
+  if (crossfade.timer) clearTimeout(crossfade.timer);
+  crossfade.timer = setTimeout(function () {
+    if (crossfade.token !== token) return;
+    if (crossfade.paused) { scheduleCrossfadeFinish(token, ms); return; }
+    finishCrossfade(token);
+  }, ms);
+}
+function maybeStartCrossfade() {
+  if (crossfade.active || crossfade.paused || state.replaying || pausedByUser) return;
+  if (state.advancing) return;
+  var dur = els.player.duration;
+  if (!isFinite(dur) || dur <= 0) return;
+  var cf = getCrossfadeSec();
+  if (!cf || cf <= 0) return;
+  var remaining = dur - els.player.currentTime;
+  if (remaining > cf || remaining < 0) return;
+  var from = findTrackById(els.player.dataset.trackId) || state.nowPlaying;
+  if (!from || String(from.id) !== String(els.player.dataset.trackId || '')) return;
+  if (crossfade.doneFromId && String(crossfade.doneFromId) === String(from.id)) return;
+  var to = nextTrack();
+  if (!to || !to.audio_url) return;
+  if (state.preloadedId !== String(to.id) || els.nextPlayer.dataset.trackId !== String(to.id)) maybePreloadNext();
+  if (els.nextPlayer.dataset.trackId !== String(to.id)) return;
+  crossfade.active = true;
+  crossfade.paused = false;
+  crossfade.fromTrack = from;
+  crossfade.toTrack = to;
+  crossfade.durSec = cf;
+  crossfade.progress = 0;
+  var token = ++crossfade.token;
+  var useGraph = !!(audioGraph.ready && audioGraph.ctx && audioGraph.curGain && audioGraph.nextGain);
+  crossfade.useGraph = useGraph;
+  try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
+  if (useGraph) {
+    try { els.nextPlayer.volume = 1; } catch (e) { /* noop */ }
+    var ctx = audioGraph.ctx;
+    if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+    var t0 = ctx.currentTime + 0.03;
+    crossfade.startCtx = t0;
+    try {
+      audioGraph.curGain.gain.cancelScheduledValues(t0);
+      audioGraph.nextGain.gain.cancelScheduledValues(t0);
+      audioGraph.curGain.gain.setValueAtTime(1, t0);
+      audioGraph.nextGain.gain.setValueAtTime(0, t0);
+      equalPowerRamps(audioGraph.curGain, audioGraph.nextGain, t0, cf, 0);
+    } catch (e) { useGraph = false; crossfade.useGraph = false; resetDeckGains(); }
+  }
+  if (!useGraph) {
+    // Fallback без WebAudio: next-дека стартует с той же громкостью, что и основная.
+    try { els.nextPlayer.volume = volFromSlider(); } catch (e) { /* noop */ }
+  }
+  var pr = els.nextPlayer.play();
+  if (pr && pr.catch) pr.catch(function () { /* noop */ });
+  scheduleCrossfadeFinish(token, Math.max(200, cf * 1000));
+}
+function finishCrossfade(token) {
+  if (token !== undefined && crossfade.token !== token) return;
+  if (!crossfade.active) return;
+  var from = crossfade.fromTrack;
+  var to = crossfade.toTrack;
+  if (!to || !to.audio_url) { cancelCrossfade(true); return; }
+  crossfade.doneFromId = from ? String(from.id) : null;
+  crossfade.lastSwapId = String(to.id);
+  crossfade.lastSwapFromId = from ? String(from.id) : null;
+  crossfade.active = false;
+  crossfade.paused = false;
+  crossfade.fromTrack = null;
+  crossfade.toTrack = null;
+  if (token !== undefined) crossfade.token++;
+  suppressPauseBriefly();
+  try { els.player.pause(); } catch (e) { /* noop */ }
+  suppressPauseBriefly();
+  // Входящий трек уже звучал на next-деке — запоминаем позицию ДО остановки,
+  // иначе после свапа он начнётся с 0:00 (слышно рестарт/двойное звучание).
+  var pos = 0;
+  try {
+    var nt = els.nextPlayer.currentTime;
+    if (isFinite(nt) && nt > 0) pos = nt;
+  } catch (e) { /* noop */ }
+  pauseNextPlayer();
+  resetDeckGains();
+  els.player.dataset.trackId = String(to.id);
+  els.player.src = to.audio_url;
+  state.nowPlaying = to;
+  lastShownTrackId = null;
+  state.playIntent = true;
+  pausedByUser = false;
+  renderPlayerHead();
+  renderNextLabel();
+  maybePreloadNext();
+
+  // Позицию выставляем на loadedmetadata (клэмп по duration) и только потом play().
+  var started = false;
+  var guardTimer = null;
+  var onIncomingMeta = function () { startIncoming(); };
+  function startIncoming() {
+    if (started) return;
+    started = true;
+    if (guardTimer) { clearTimeout(guardTimer); guardTimer = null; }
+    els.player.removeEventListener('loadedmetadata', onIncomingMeta);
+    if (pos > 0) {
+      try {
+        var dur = els.player.duration;
+        var target = (isFinite(dur) && dur > 0)
+          ? Math.min(pos, Math.max(0, dur - 0.25))
+          : pos;
+        els.player.currentTime = Math.max(0, target);
+      } catch (e) { /* noop */ }
+    }
+    safePlay();
+  }
+  els.player.addEventListener('loadedmetadata', onIncomingMeta);
+  // Страховка: если loadedmetadata не придёт (кэш/битый файл) — всё равно играем.
+  guardTimer = setTimeout(function () {
+    if (started) return;
+    started = true;
+    els.player.removeEventListener('loadedmetadata', onIncomingMeta);
+    safePlay();
+  }, 1200);
+  els.player.load();
+  // played — только после swap, чтобы сервер не удалил файл раньше времени.
+  if (from) markPlayedAndAdvance(from);
+}
+function freezeCrossfade() {
+  if (!crossfade.active || crossfade.paused) return;
+  crossfade.paused = true;
+  crossfade.active = false;
+  if (crossfade.timer) { clearTimeout(crossfade.timer); crossfade.timer = null; }
+  if (audioGraph.ready && audioGraph.ctx && audioGraph.curGain && audioGraph.nextGain) {
+    var now = audioGraph.ctx.currentTime;
+    var p = crossfade.durSec > 0 ? Math.max(0, Math.min(1, (now - crossfade.startCtx) / crossfade.durSec)) : 0;
+    crossfade.progress = p;
+    try {
+      audioGraph.curGain.gain.cancelScheduledValues(now);
+      audioGraph.nextGain.gain.cancelScheduledValues(now);
+      audioGraph.curGain.gain.setTargetAtTime(Math.cos(p * Math.PI / 2), now, 0.02);
+      audioGraph.nextGain.gain.setTargetAtTime(Math.sin(p * Math.PI / 2), now, 0.02);
+    } catch (e) { /* noop */ }
+  }
+  try { els.nextPlayer.pause(); } catch (e) { /* noop */ }
+}
+function resumeCrossfade() {
+  if (!crossfade.paused) return;
+  crossfade.active = true;
+  crossfade.paused = false;
+  var token = ++crossfade.token;
+  var cf = crossfade.durSec || getCrossfadeSec() || 3;
+  var p = crossfade.progress || 0;
+  var pr = els.nextPlayer.play();
+  if (pr && pr.catch) pr.catch(function () { /* noop */ });
+  if (crossfade.useGraph && audioGraph.ready && audioGraph.ctx && audioGraph.curGain && audioGraph.nextGain) {
+    var t0 = audioGraph.ctx.currentTime + 0.03;
+    crossfade.startCtx = t0 - p * cf;
+    try { equalPowerRamps(audioGraph.curGain, audioGraph.nextGain, t0, cf, p); } catch (e) { /* noop */ }
+  }
+  scheduleCrossfadeFinish(token, Math.max(200, (1 - p) * cf * 1000));
+}
+function onDeckTimeupdate(deck) {
+  updateTimes();
+  if (deck === els.player) maybeStartCrossfade();
+}
+function onDeckEnded(deck) {
+  setPlayIconFromAudio();
+  var deckId = deck.dataset.trackId || '';
+  if (deck === els.nextPlayer) {
+    if (crossfade.active && crossfade.toTrack && deckId === String(crossfade.toTrack.id)) {
+      // Следующая дека доиграла раньше таймера — завершаем склейку сейчас.
+      if (!crossfade.paused) finishCrossfade(crossfade.token);
+    }
+    return;
+  }
+  // Главная дека: stale ended (чужой id) игнорируем.
+  if (deckId && state.nowPlaying && deckId !== String(state.nowPlaying.id) && !(state.replaying && state.replayTrack && deckId === String(state.replayTrack.id)) && !(crossfade.toTrack && deckId === String(crossfade.toTrack.id))) {
+    if (!crossfade.active) return;
+  }
+  if (crossfade.active && crossfade.fromTrack && deckId === String(crossfade.fromTrack.id)) {
+    finishCrossfade(crossfade.token);
+    return;
+  }
+  var t = state.replaying ? state.replayTrack : (deckId ? findTrackById(deckId) : state.nowPlaying);
+  if (t) markPlayedAndAdvance(t);
+}
+function onDeckPause(deck) {
+  setPlayIconFromAudio();
+  if (deck !== els.player) return;
+  if (Date.now() < suppressPauseUntil) return;
+  if (crossfade.active || crossfade.paused) {
+    pausedByUser = true;
+    state.playIntent = false;
+    freezeCrossfade();
+    setPlayIconFromAudio();
+    return;
+  }
+  pausedByUser = true;
+  state.playIntent = false;
+}
+
 function skipCurrent() {
+  // Skip всегда мгновенный: отменяем фейд, гасим nextPlayer, восстанавливаем гейны.
+  if (crossfade.active || crossfade.paused) cancelCrossfade(true);
+  if (state.advancing) return;
   var t = state.replaying ? state.replayTrack : state.nowPlaying;
   if (state.replaying) {
     els.player.pause();
@@ -1323,6 +1766,7 @@ var canvasW = 0;
 var canvasH = 0;
 
 function sizeCanvas() {
+  if (!waveCtx) return;
   var rect = els.wave.getBoundingClientRect();
   var dpr = window.devicePixelRatio || 1;
   canvasW = Math.max(300, Math.floor(rect.width));
@@ -1346,6 +1790,7 @@ function drawFakeWave(track) {
 }
 
 function drawWaveFrame() {
+  if (!waveCtx) return;
   if (!canvasW) sizeCanvas();
   var w = canvasW;
   var h = canvasH;
@@ -1396,6 +1841,7 @@ function drawWaveFrame() {
 }
 
 function roundBar(x, y, w, h) {
+  if (!waveCtx) return;
   var r = Math.min(w / 2, h / 2, 3);
   waveCtx.beginPath();
   if (waveCtx.roundRect) {
@@ -1441,6 +1887,8 @@ els.wave.addEventListener('click', function (ev) {
   var rect = els.wave.getBoundingClientRect();
   var frac = (ev.clientX - rect.left) / rect.width;
   frac = Math.max(0, Math.min(1, frac));
+  // Seek во время фейда отменяет склейку: снап обратно на текущий трек.
+  if (crossfade.active || crossfade.paused) cancelCrossfade(false);
   els.player.currentTime = frac * dur;
   drawWaveFrame();
 });
@@ -1485,17 +1933,32 @@ function ensureAudioGraph() {
     }
 
     var master = ctx.createGain();
-    master.gain.value = Math.max(0, Math.min(1, parseFloat(els.player.volume) || 0.8));
+    master.gain.value = volFromSlider();
 
     // Цепочка: source -> f1..f10 -> analyser -> master -> destination
     // Мастер-гейн нужен, потому что громкость <audio> на WebAudio-пути
     // в Chrome не влияет на звук, идущий через граф.
+    // Кроссфейд: curGain на основной деке, nextGain — на втором плеере.
+    var curGain = ctx.createGain();
+    curGain.gain.value = 1;
     var node = source;
     filters.forEach(function (f) {
       node.connect(f);
       node = f;
     });
-    node.connect(analyser);
+    node.connect(curGain);
+    curGain.connect(analyser);
+    var nextGain = ctx.createGain();
+    nextGain.gain.value = 0;
+    var nextSource = null;
+    try {
+      nextSource = ctx.createMediaElementSource(els.nextPlayer);
+      nextSource.connect(nextGain);
+      nextGain.connect(analyser);
+    } catch (e) {
+      nextSource = null;
+      nextGain = null;
+    }
     analyser.connect(master);
     master.connect(ctx.destination);
 
@@ -1503,6 +1966,9 @@ function ensureAudioGraph() {
     audioGraph.filters = filters;
     audioGraph.analyser = analyser;
     audioGraph.master = master;
+    audioGraph.curGain = curGain;
+    audioGraph.nextGain = nextGain;
+    audioGraph.nextSource = nextSource;
     audioGraph.ready = true;
 
     applyEqGains();
@@ -1648,8 +2114,16 @@ function escapeHtml(s) {
 var lastHistoryKey = '';
 
 function renderHistory() {
-  // Дедуп истории по id+status, чтобы поллинг не перерисовывал зря.
-  var key = state.history.map(function (t) { return t.id + ':' + (t.status || ''); }).join(',');
+  var tracks = (state.history || []).filter(function (t) { return !!t && t.id != null; });
+  var ordered = tracks.map(function (t, i) { return { t: t, i: i }; })
+    .sort(function (a, b) { return trackStartKey(b.t, b.i) - trackStartKey(a.t, a.i); })
+    .map(function (x) { return x.t; });
+  // Дедуп истории по id+status+audio_url+title+duration+времени старта,
+  // чтобы поллинг не перерисовывал зря, но и не пропускал реальные изменения.
+  var key = ordered.map(function (t) {
+    return t.id + ':' + (t.status || '') + ':' + (t.audio_url ? '1' : '0') +
+      ':' + (t.title || '') + ':' + (t.duration_sec || '') + ':' + (trackStartIso(t) || '');
+  }).join(',');
   if (key === lastHistoryKey) {
     // Но закладки могли поменяться — их применим лёгкой синхронизацией ниже.
     syncHistoryBookmarks();
@@ -1658,9 +2132,9 @@ function renderHistory() {
   lastHistoryKey = key;
 
   els.historyList.innerHTML = '';
-  els.historyEmpty.classList.toggle('hidden', state.history.length > 0);
+  els.historyEmpty.classList.toggle('hidden', ordered.length > 0);
 
-  state.history.forEach(function (t) {
+  ordered.forEach(function (t) {
     var row = document.createElement('div');
     row.className = 'history-row';
     row.dataset.trackId = String(t.id);
@@ -1678,7 +2152,16 @@ function renderHistory() {
       ? '<span class="st-now">сейчас</span>'
       : (isQueued ? '<span class="st-queued">в очереди</span>' : '');
 
-    var sub = [fmtClock(t.created_at), langLabel(t.lang), t.duration_sec ? fmtTime(t.duration_sec) : '']
+    var hasAudio = !!t.audio_url;
+    if (!hasAudio) {
+      row.classList.add('history-row--unavail');
+      row.title = 'Файл недоступен (удалён сервером или генерация не удалась)';
+      row.setAttribute('aria-disabled', 'true');
+    } else {
+      row.title = 'Слушать';
+    }
+    var startLabel = fmtClock(trackStartIso(t));
+    var sub = [startLabel, langLabel(t.lang), t.duration_sec ? fmtTime(t.duration_sec) : '']
       .filter(Boolean)
       .join(' · ');
 
@@ -1693,6 +2176,7 @@ function renderHistory() {
       '<button type="button" class="bookmark-btn" aria-label="Сохранить в избранное">🔖</button>';
 
     row.addEventListener('click', function () {
+      if (!hasAudio) return;
       startReplay(t);
     });
 
@@ -1751,6 +2235,13 @@ els.playBtn.addEventListener('click', function () {
   pausedByUser = false;
   state.playIntent = true;
 
+  if (crossfade.paused) {
+    resumeCrossfade();
+    safePlay();
+    setPlayIconFromAudio();
+    return;
+  }
+
   var t = state.replaying ? state.replayTrack : state.nowPlaying;
   if (t && t.audio_url) {
     if (els.player.dataset.trackId !== String(t.id) && !(state.replaying)) {
@@ -1796,6 +2287,8 @@ function applyVolume() {
   if (isNaN(v)) v = 0.8;
   v = Math.max(0, Math.min(1, v));
   els.player.volume = v;
+  // Fallback без WebAudio: next-дека должна звучать с той же громкостью.
+  try { els.nextPlayer.volume = v; } catch (e) { /* noop */ }
   if (audioGraph.master && audioGraph.ctx) {
     try {
       audioGraph.master.gain.setTargetAtTime(v, audioGraph.ctx.currentTime, 0.02);
@@ -1807,11 +2300,22 @@ function applyVolume() {
 
 els.vol.addEventListener('input', applyVolume);
 
+if (els.setCrossfade) {
+  els.setCrossfade.addEventListener('input', function () {
+    state.crossfadeDirty = true;
+    state.crossfadeUserSet = true;
+    syncCrossfadeLabel();
+  });
+  els.setCrossfade.addEventListener('change', function () {
+    postMode(null);
+  });
+}
+
 [els.setSeed, els.setSampler, els.setSteps, els.setRedo, els.setScoreBatch, els.setDuration]
   .forEach(function (el) {
     el.addEventListener('input', function () { state.settingsDirty = true; });
     el.addEventListener('change', function () {
-      state.settingsDirty = false;
+      // dirty снимает только syncModeUi после подтверждения сервером.
       postMode(null);
     });
   });
@@ -1825,7 +2329,6 @@ els.setBuffer.addEventListener('change', function () {
   if (isNaN(v)) v = 2;
   v = Math.max(1, Math.min(5, v));
   els.setBuffer.value = v;
-  state.settingsDirty = false;
   postMode({ buffer: v });
 });
 
@@ -1857,18 +2360,14 @@ if (els.setTurbo) {
   els.setTurbo.addEventListener('change', function () {
     state.turboDirty = true;
     updateTurboBadge();
-    postMode({ turbo: !!els.setTurbo.checked }).then(function () {
-      state.turboDirty = false;
-    });
+    postMode({ turbo: !!els.setTurbo.checked });
   });
 }
 
 function onDiversityChange() {
   state.diversityDirty = true;
   updateDiversityUiState();
-  postMode(null).then(function () {
-    state.diversityDirty = false;
-  });
+  postMode(null);
 }
 
 if (els.setTracksDrive) {
@@ -1915,18 +2414,15 @@ els.player.addEventListener('play', function () {
     audioGraph.ctx.resume().catch(function () {});
   }
 });
-els.player.addEventListener('pause', setPlayIconFromAudio);
-els.player.addEventListener('ended', function () {
-  setPlayIconFromAudio();
-  var t = state.replaying ? state.replayTrack : state.nowPlaying;
-  // Если ended прилетел от старой загрузки, trackId уже другой — игнор.
-  markPlayedAndAdvance(t);
+[els.player, els.nextPlayer].forEach(function (deck) {
+  deck.addEventListener('pause', function () { onDeckPause(deck); });
+  deck.addEventListener('ended', function () { onDeckEnded(deck); });
+  deck.addEventListener('timeupdate', function () { onDeckTimeupdate(deck); });
 });
 els.player.addEventListener('loadedmetadata', function () {
   updateTimes();
   setPlayIconFromAudio();
 });
-els.player.addEventListener('timeupdate', updateTimes);
 els.player.addEventListener('error', function () {
   // Файл мог уже исчезнуть с сервера — просто ждём следующий поллинг.
   setPlayIconFromAudio();
@@ -1944,7 +2440,7 @@ function init() {
   syncEqUi();
   applyStorageToUi();
 
-  els.player.volume = parseFloat(els.vol.value) || 0.8;
+  applyVolume();
   els.coverArt.style.background = coverGradient('ace-radio-empty');
   els.coverIcon.textContent = '📡';
 

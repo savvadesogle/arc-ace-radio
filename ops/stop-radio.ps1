@@ -5,19 +5,23 @@
 .DESCRIPTION
   Finds the owner PID of -RadioPort via Get-NetTCPConnection (State=Listen) and verifies it is really our radio server: the executable is python* and the command line contains both "ace-radio" and "server.py". Only then is the process stopped (Stop-Process -Force). If the identity cannot be confirmed the script refuses to kill anything; pass -Force only if you are sure the port owner is the radio server.
 
-  AceMusic (default port 23765) is NOT touched by default. With -StopAceMusic, the owners of -AcePort and -AcePort2 are verified (executable path must contain "ACE Music\acemusic.exe") and their whole process trees are killed with: taskkill /PID <owner> /T /F.
+  After that, any leftover headless generator workers (python processes whose command line
+  contains "generator_worker.py") are killed unconditionally: server.py starts them and is
+  supposed to take them down on exit, but orphans are cleaned up here.
+
+  AceMusic (default port 23765) is legacy and NOT touched by default. With -StopAceMusic, the owners of -AcePort and -AcePort2 are verified (executable path must contain "ACE Music\acemusic.exe") and their whole process trees are killed with: taskkill /PID <owner> /T /F. Missing acemusic.exe simply reports "nothing to stop" (no error).
 
 .PARAMETER RadioPort
   Port of the radio server to stop. Default 23800.
 
 .PARAMETER AcePort
-  Port of the first AceMusic service (only used with -StopAceMusic). Default 23765.
+  Legacy: port of the first AceMusic service (only used with -StopAceMusic). Default 23765.
 
 .PARAMETER AcePort2
-  Port of the second AceMusic service, Turbo mode (only used with -StopAceMusic). Default 23766.
+  Legacy: port of the second AceMusic service, Turbo mode (only used with -StopAceMusic). Default 23766.
 
 .PARAMETER StopAceMusic
-  Also stop the AceMusic process trees owning -AcePort and -AcePort2. Off by default.
+  Legacy: also stop the AceMusic process trees owning -AcePort and -AcePort2, if any. Off by default.
 
 .PARAMETER Force
   Bypass identity checks (radio python/server.py match, acemusic.exe match). Use only if you are sure.
@@ -102,6 +106,40 @@ function Wait-PortFree {
     return ($null -eq (Get-PortOwner -Port $Port))
 }
 
+# Leftover headless generator workers: server.py is supposed to kill them on exit,
+# but orphans may survive (hard kill, crash). Killed by command line marker.
+function Stop-GeneratorWorkers {
+    $selfPid = $PID
+    $killed = 0
+    $leftover = @()
+    try {
+        $procs = Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction Stop
+    } catch {
+        Write-Warning "[workers] Could not enumerate python processes: $($_.Exception.Message)"
+        return
+    }
+    foreach ($p in $procs) {
+        if ($p.ProcessId -eq $selfPid) { continue }
+        if ($p.CommandLine -and ($p.CommandLine -match 'generator_worker\.py')) {
+            Write-Host "[workers] Killing leftover generator worker PID $($p.ProcessId): $($p.CommandLine)"
+            try {
+                Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
+                $killed++
+            } catch {
+                Write-Warning "[workers] Failed to kill PID $($p.ProcessId): $($_.Exception.Message)"
+                $leftover += $p.ProcessId
+            }
+        }
+    }
+    if ($killed -eq 0 -and $leftover.Count -eq 0) {
+        Write-Host '[workers] No leftover generator_worker.py processes.'
+    } elseif ($leftover.Count -eq 0) {
+        Write-Host "[workers] Killed $killed generator worker process(es)."
+    } else {
+        Write-Warning "[workers] $killed killed, could not kill: $($leftover -join ', ')"
+    }
+}
+
 # --- Main ---------------------------------------------------------------------
 
 Write-Host '=== Stop Ace Radio ==='
@@ -138,6 +176,9 @@ if ($null -eq $radioOwner) {
         exit 1
     }
 }
+
+# Generator workers: always clean up orphans (server.py normally kills them itself).
+Stop-GeneratorWorkers
 
 # AceMusic: untouched unless explicitly requested. With -StopAceMusic both
 # AceMusic owners (-AcePort and -AcePort2) are checked; a process tree is only

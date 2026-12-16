@@ -23,6 +23,7 @@ Python 3.13.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import re
@@ -49,6 +50,22 @@ MAX_TOKENS = 1100          # base/floor budget (60s bucket); longer durations sc
 MAX_ATTEMPTS = 3           # initial + 2 retries on 429/5xx/network errors
 BACKOFF = (1.0, 3.0)       # seconds between attempts (last value reused)
 
+log = logging.getLogger(__name__)
+CAPTION_VOCAL_MIN_CHARS = 220
+CAPTION_VOCAL_MAX_CHARS = 380
+CAPTION_REWRITE_TIMEOUT = float(os.environ.get("NEURALDEEP_CAPTION_REWRITE_TIMEOUT", "20"))
+CAPTION_REWRITE_MIN_GAIN = 10  # chars of out-of-range distance an off-target rewrite must recover
+
+
+def _caption_out_of_range(caption: str) -> int:
+    """How many chars a (vocal) caption sits outside the 220..380 window; 0 = in range."""
+    length = len(caption)
+    if length < CAPTION_VOCAL_MIN_CHARS:
+        return CAPTION_VOCAL_MIN_CHARS - length
+    if length > CAPTION_VOCAL_MAX_CHARS:
+        return length - CAPTION_VOCAL_MAX_CHARS
+    return 0
+
 
 def _coerce_positive_number(value) -> float | None:
     """float(value) if it parses to a positive number, else None (None/invalid-safe)."""
@@ -59,22 +76,21 @@ def _coerce_positive_number(value) -> float | None:
     return number if number > 0 else None
 
 
+_MAX_TOKENS_BY_BUCKET: dict[int, int] = {
+    60: 1100, 90: 1300, 120: 1600, 150: 1900, 180: 2400, 240: 3000,
+    300: 3750, 360: 4650, 420: 5400, 480: 6150, 540: 7000,
+}
+
+
 def _max_tokens_for_duration(duration_sec=None) -> int:
-    """Duration-aware idea budget: 60s:1100 90s:1300 120s:1600 150s:1900 180s:2200 >180s:3000."""
-    d = _coerce_positive_number(duration_sec)
-    if d is None:
-        return MAX_TOKENS
-    if d <= 60:
-        return 1100
-    if d <= 90:
-        return 1300
-    if d <= 120:
-        return 1600
-    if d <= 150:
-        return 1900
-    if d <= 180:
-        return 2200
-    return 3000
+    """Duration-aware idea budget by form bucket, ~12-13 tokens per second:
+    60s:1100 90s:1300 120s:1600 150s:1900 180s:2400 240s:3000 300s:3750
+    360s:4650 420s:5400 480s:6150 540s:7000. None/invalid -> 120s form (1600).
+    Server sends 180..540, so long requests get the matching long-form budget
+    instead of collapsing into the 240s (3000) ceiling.
+    """
+    bucket = _bucket_duration(duration_sec)
+    return _MAX_TOKENS_BY_BUCKET[bucket]
 
 
 class NeuralDeepError(RuntimeError):
@@ -168,27 +184,45 @@ _SYSTEM = (
 )
 
 
+def _bucket_duration(duration_sec) -> int:
+    """Form bucket (seconds) for a requested duration; None/invalid -> 120 s form.
+
+    Thresholds: <=70 -> 60, <=105 -> 90, <=135 -> 120, <=165 -> 150,
+    <=210 -> 180, <=270 -> 240, <=330 -> 300, <=390 -> 360, <=450 -> 420,
+    <=510 -> 480, otherwise 540. Server sends 180..540, so each request lands
+    in the bucket matching its real length and never collapses into a shorter form.
+    """
+    d = _coerce_positive_number(duration_sec)
+    if d is None:
+        return 120
+    if d <= 70:
+        return 60
+    if d <= 105:
+        return 90
+    if d <= 135:
+        return 120
+    if d <= 165:
+        return 150
+    if d <= 210:
+        return 180
+    if d <= 270:
+        return 240
+    if d <= 330:
+        return 300
+    if d <= 390:
+        return 360
+    if d <= 450:
+        return 420
+    if d <= 510:
+        return 480
+    return 540
+
+
 def _duration_budget_note(duration_sec, lang: str) -> str:
     """Duration-aware structure/syllable budget line for the user prompt (research 03 S12)."""
     if lang == "instrumental":
         return ""
-    d = _coerce_positive_number(duration_sec)
-    if d is None or d > 135:
-        # Default/unknown duration follows the compact ~2-3 minute (120s) form.
-        bucket = "120 s" if d is None or d <= 135 else None
-    else:
-        bucket = None
-    if bucket is None:
-        if d <= 70:
-            bucket = "60 s"
-        elif d <= 105:
-            bucket = "90 s"
-        elif d <= 165:
-            bucket = "150 s"
-        elif d <= 210:
-            bucket = "180 s"
-        else:
-            bucket = "240 s"
+    bucket = f"{_bucket_duration(duration_sec)} s"
     table = {
         "60 s": ("Intro(tag) Verse8 Pre4 Chorus4-6 Outro2", "14-18 written lines", "120-160", "130-175"),
         "90 s": ("Intro2 Verse8 Pre4 Chorus4-6 Outro2", "20-26 written lines", "185-250", "200-270"),
@@ -196,6 +230,16 @@ def _duration_budget_note(duration_sec, lang: str) -> str:
         "150 s": ("Intro Verse8 Pre4 Chorus Verse8 Chorus Bridge4 FinalChorus Outro", "38-50 written lines", "350-465", "385-515"),
         "180 s": ("Intro Verse8 Pre4 Chorus Verse8 Chorus Bridge4 FinalChorus Outro (+1 tag-only break)", "44-58 written lines", "410-540", "450-600"),
         "240 s": ("180 s form + extra Verse or 2nd bridge, chorus x3", "58-74 written lines", "550-720", "600-800"),
+        "300 s": ("240 s form + one extra Verse8, chorus x3, 2-line tag break",
+                  "70-90 written lines", "690-900", "750-1000"),
+        "360 s": ("Intro Verse8 Pre4 Chorus Verse8 Chorus Verse8 Chorus Bridge4 FinalChorus Outro "
+                  "(three distinct verses, chorus x3 VERBATIM)", "84-108 written lines", "830-1080", "900-1200"),
+        "420 s": ("360 s form + extra Verse8 before the bridge, chorus x3 VERBATIM, 4-line instrumental/tag break",
+                  "98-126 written lines", "970-1260", "1050-1400"),
+        "480 s": ("420 s form + doubled final chorus (Chorus x2 VERBATIM) and a 4-line bridge, "
+                  "four distinct verses", "112-145 written lines", "1100-1440", "1200-1600"),
+        "540 s": ("480 s form + extra Verse8 and extended Outro (4 lines), chorus x4 VERBATIM, "
+                  "five distinct verses, no filler repetition", "128-162 written lines", "1240-1620", "1350-1800"),
     }
     structure, lines_note, ru_syll, en_syll = table[bucket]
     if lang == "ru":
@@ -217,7 +261,7 @@ def _duration_budget_note(duration_sec, lang: str) -> str:
 
 def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
                  vocal_gender: str | None, goal_id: str,
-                 duration_sec=None, bpm_hint=None) -> str:
+                 duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None) -> str:
     mood, tempo = _goal_hint(goal_id)
     vocal = _vocal_desc(lang, vocal_gender)
     bpm = _coerce_positive_number(bpm_hint)
@@ -246,6 +290,15 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
     note = _duration_budget_note(duration_sec, lang)
     if note:
         lines.append(note)
+    if caption_rewrite:
+        lines.append(
+            f"Caption rewrite: the previous caption was outside "
+            f"{CAPTION_VOCAL_MIN_CHARS}-{CAPTION_VOCAL_MAX_CHARS} characters. "
+            "Rewrite ONLY the caption to "
+            f"{CAPTION_VOCAL_MIN_CHARS}-{CAPTION_VOCAL_MAX_CHARS} characters "
+            "(English tags only, same song, keep the vocal slot), and keep "
+            f'title and lyrics unchanged. Previous caption: "{caption_rewrite}"'
+        )
     lines.append('Return JSON: {"title": ..., "caption": "English tags only", "lyrics": ...}.')
     return "\n".join(lines)
 
@@ -253,7 +306,10 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
 # --------------------------------------------------------------------------- HTTP
 def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: str,
                lang: str, vocal_gender: str | None,
-               duration_sec=None, bpm_hint=None) -> dict:
+               duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
+               max_attempts: int | None = None, timeout: float | None = None) -> dict:
+    attempts = max(1, int(max_attempts or MAX_ATTEMPTS))
+    request_timeout = TIMEOUT if timeout is None else float(timeout)
     body = {
         "model": MODEL,
         "messages": [
@@ -261,14 +317,15 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
             {"role": "user", "content": _user_prompt(
                 goal_label=goal_label, genre_label_en=genre_label_en, lang=lang,
                 vocal_gender=vocal_gender, goal_id=goal_id,
-                duration_sec=duration_sec, bpm_hint=bpm_hint)},
+                duration_sec=duration_sec, bpm_hint=bpm_hint,
+                caption_rewrite=caption_rewrite)},
         ],
         "temperature": 0.85,
         "max_tokens": _max_tokens_for_duration(duration_sec),
     }
     data = json.dumps(body).encode("utf-8")
     last_error: Exception | None = None
-    for attempt in range(MAX_ATTEMPTS):
+    for attempt in range(attempts):
         req = urllib.request.Request(
             CHAT_URL, data=data, method="POST",
             headers={
@@ -278,26 +335,27 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=request_timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
             return _parse_response(payload)
         except urllib.error.HTTPError as exc:
             detail = _error_detail(exc)
             if exc.code == 429 or exc.code >= 500:
                 last_error = NeuralDeepError(
-                    f"NeuralDeep HTTP {exc.code} (attempt {attempt + 1}/{MAX_ATTEMPTS}): {detail}")
-                _sleep_backoff(attempt, exc)
+                    f"NeuralDeep HTTP {exc.code} (attempt {attempt + 1}/{attempts}): {detail}")
+                _sleep_backoff(attempt, exc, attempts)
                 continue
             raise NeuralDeepError(f"NeuralDeep HTTP {exc.code}: {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last_error = NeuralDeepError(
-                f"NeuralDeep request failed (attempt {attempt + 1}/{MAX_ATTEMPTS}): {exc!r}")
-            _sleep_backoff(attempt, None)
+                f"NeuralDeep request failed (attempt {attempt + 1}/{attempts}): {exc!r}")
+            _sleep_backoff(attempt, None, attempts)
     raise last_error or NeuralDeepError("NeuralDeep request failed")
 
 
-def _sleep_backoff(attempt: int, exc: urllib.error.HTTPError | None) -> None:
-    if attempt >= MAX_ATTEMPTS - 1:
+def _sleep_backoff(attempt: int, exc: urllib.error.HTTPError | None,
+                   attempts: int | None = None) -> None:
+    if attempt >= (attempts or MAX_ATTEMPTS) - 1:
         return
     delay = BACKOFF[min(attempt, len(BACKOFF) - 1)]
     if exc is not None:  # honour Retry-After when it is sane
@@ -520,14 +578,15 @@ def _fallback_lyrics(lang: str, key: str, rng: random.Random, duration_sec=None)
     # Hook title line is handled by caller-independent generic closing lines.
     outro = (general[:2]) if lang == "en" else (general[:2])
     d = _coerce_positive_number(duration_sec)
-    sections = [
-        "[Intro]", *(verse[:2]),
-        "", "[Verse]", *verse,
-        "", "[Chorus]", *chorus,
-    ]
-    if d is not None and d > 120:
-        # Long form: repeat the chorus block verbatim a second time (same lines).
+    # Chorus repetitions scale with duration: <=120 s x1, <=180 s x2, >180 s x3 (verbatim).
+    chorus_reps = 1 if d is None or d <= 120 else 2 if d <= 180 else 3
+    # Long forms (>=360 s) repeat the verse block verbatim so the shape scales with the request.
+    verse_reps = 0 if d is None or d < 360 else 1 if d < 480 else 2
+    sections = ["[Intro]", *(verse[:2]), "", "[Verse]", *verse]
+    for _ in range(chorus_reps):
         sections += ["", "[Chorus]", *chorus]
+    for _ in range(verse_reps):
+        sections += ["", "[Verse]", *verse, "", "[Chorus]", *chorus]
     sections += [
         "", "[Bridge]", *bridge,
         "", "[Outro]", *outro,
@@ -581,28 +640,72 @@ _VOCAL_SLOT_RE = re.compile(
 def _ensure_vocal_tag(caption: str, lang: str, vocal_gender: str | None) -> str:
     """Guarantee exactly one vocal/instrumental slot in caption.
 
-    Vocal: a rich slot (gender/register/language/manner + vocals/alto/tenor/...)
-    is detected by regex and left untouched -- appending the canonical phrase
-    would duplicate the slot. Only when no slot is present is the canonical
-    phrase appended.
-    Instrumental: every variant run normalises to exactly
-    'instrumental, no vocals' (appended only when absent).
+    The FIRST vocal/instrumental slot is kept (normalised to the canonical
+    phrase when it contradicts the requested lang); every later vocal or
+    instrumental phrase is removed. Instrumental captions end up with
+    exactly one "instrumental, no vocals".
     """
     clean = caption.strip().rstrip(".").strip()
+
+    def _cleanup(text: str) -> str:
+        text = re.sub(r"(?:\s*,\s*){2,}", ", ", text)
+        text = re.sub(r"\s+", " ", text)
+        return text.strip().lstrip(",; ").rstrip(",; ").strip()
+
     if lang == "instrumental":
         cleaned = _INSTRUMENTAL_RUN_RE.sub("instrumental, no vocals", clean)
+        cleaned = _VOCAL_SLOT_RE.sub("", cleaned)
         cleaned = re.sub(r"(?:,\s*instrumental,\s*no\s+vocals){2,}",
                          ", instrumental, no vocals", cleaned, flags=re.IGNORECASE)
-        cleaned = cleaned.strip().rstrip(",").strip()
+        cleaned = _cleanup(cleaned)
+        if cleaned.lower().count("instrumental, no vocals") > 1:
+            first = cleaned.lower().find("instrumental, no vocals")
+            keep_end = first + len("instrumental, no vocals")
+            head, tail = cleaned[:keep_end], cleaned[keep_end:]
+            tail = re.sub(r"instrumental,?\s*no\s+vocals", "", tail, flags=re.IGNORECASE)
+            cleaned = _cleanup(head + tail)
         if "instrumental, no vocals" not in cleaned.lower():
             cleaned = f"{cleaned}, instrumental, no vocals" if cleaned else "instrumental, no vocals"
         return cleaned
-    if _VOCAL_SLOT_RE.search(clean):
-        return clean
+
     canonical = _vocal_desc(lang, vocal_gender)
-    if canonical.lower() in clean.lower():
-        return clean
-    return f"{clean}, {canonical}" if clean else canonical
+    slots = [(m.start(), m.end(), "instrumental") for m in _INSTRUMENTAL_RUN_RE.finditer(clean)]
+    slots += [(m.start(), m.end(), "vocal") for m in _VOCAL_SLOT_RE.finditer(clean)]
+    # Longest match wins when two candidates start at the same offset.
+    slots.sort(key=lambda slot: (slot[0], -slot[1]))
+    if not slots:
+        if canonical.lower() in clean.lower():
+            return clean
+        return f"{clean}, {canonical}" if clean else canonical
+    # Keep the first slot; every other vocal/instrumental slot is removed, overlapping ones included.
+    first_start, first_end, first_kind = slots[0]
+    spans: list[tuple[int, int]] = []
+    for start, end, kind in slots[1:]:
+        if start < first_end:
+            if kind != "instrumental":
+                continue  # already part of the kept slot's own wording
+            start = first_end  # trim an instrumental run that overlaps the kept slot
+            if start >= end:
+                continue
+        if spans and start <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
+        else:
+            spans.append((start, end))
+    result = clean
+    for start, end in reversed(spans):
+        result = result[:start] + result[end:]
+    first_text = clean[first_start:first_end]
+    def _slot_matches_request(slot_text: str) -> bool:
+        low = slot_text.lower()
+        want_lang = "russian" if lang == "ru" else "english"
+        if want_lang not in low:
+            return False
+        if vocal_gender in ("female", "male") and vocal_gender not in low:
+            return False
+        return True
+    if first_kind == "instrumental" or not _slot_matches_request(first_text):
+        result = result[:first_start] + canonical + result[first_end:]
+    return _cleanup(result) or canonical
 
 
 def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_en,
@@ -631,9 +734,32 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
         )
     except NeuralDeepError:
         return generate_fallback(**fallback_kwargs)
+    caption = _ensure_vocal_tag(parsed["caption"], lang, vocal_gender)
+    # Soft post-check (vocal only): one caption-only retry when clearly outside 220..380.
+    if lang != "instrumental" and not (CAPTION_VOCAL_MIN_CHARS <= len(caption) <= CAPTION_VOCAL_MAX_CHARS):
+        log.warning("caption length %d outside %d-%d; one caption rewrite retry",
+                    len(caption), CAPTION_VOCAL_MIN_CHARS, CAPTION_VOCAL_MAX_CHARS)
+        try:
+            rewritten = _call_chat(
+                api_key, goal_id=goal_id, goal_label=goal_label,
+                genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
+                duration_sec=duration_sec, bpm_hint=bpm_hint,
+                caption_rewrite=caption,
+                max_attempts=1, timeout=CAPTION_REWRITE_TIMEOUT,
+            )
+            new_caption = _ensure_vocal_tag(rewritten["caption"], lang, vocal_gender)
+            old_gap = _caption_out_of_range(caption)
+            new_gap = _caption_out_of_range(new_caption) if new_caption else old_gap
+            # Take the rewrite only when it lands in range, or when it clearly closes the gap.
+            if new_caption and (new_gap == 0 or new_gap <= old_gap - CAPTION_REWRITE_MIN_GAIN):
+                caption = new_caption
+            else:
+                log.warning("caption rewrite rejected (gap %d -> %d); keeping original", old_gap, new_gap)
+        except Exception:
+            pass  # keep original title/lyrics/caption if retry does not parse
     return {
         "title": parsed["title"],
-        "caption": _ensure_vocal_tag(parsed["caption"], lang, vocal_gender),
+        "caption": caption,
         "lyrics": "" if lang == "instrumental" else parsed["lyrics"],
         "language": lang,
         "source": "neuraldeep",

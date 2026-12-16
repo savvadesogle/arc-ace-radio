@@ -296,6 +296,8 @@ body {
 }
 .field select { background: var(--panel-2); cursor: pointer; }
 .field input[type="number"]:focus, .field input[type="text"]:focus, .field select:focus { border-color: var(--accent); }
+.crossfade-field input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.crossfade-field strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .stepper { display: flex; align-items: stretch; gap: 8px; }
 .stepper input[type="number"] { text-align: center; }
 .step-btn {
@@ -369,6 +371,8 @@ body {
   transition: border-color .15s ease;
 }
 .history-row:hover { border-color: rgba(34,255,136,.5); }
+.history-row--unavail { opacity: .55; cursor: not-allowed; }
+.history-row--unavail:hover { border-color: var(--border); }
 .history-thumb {
   flex: 0 0 auto;
   width: 46px; height: 46px;

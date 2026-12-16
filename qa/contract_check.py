@@ -2,15 +2,19 @@
 """Contract checks for the «Радио» web app (server on 127.0.0.1:23800).
 
 Stdlib only. Read-only except for one deliberately SAFE POST /api/radio/mode
-(goal=mix, lang=all, buffer=3, duration=120) used to probe the endpoint —
-heavy generation is never requested. Never talks to AceMusic (127.0.0.1:23765).
-Never prints secrets: suspected API keys in scanned files are masked, and
-HTTP bodies shown in failures are scrubbed the same way.
+(goal=mix, lang=all, buffer=3, settings.duration=180 — the server clamps
+duration to 180..540, so 180 is the smallest valid minimum) used to probe the
+endpoint — heavy generation is never requested. Never talks to AceMusic
+(127.0.0.1:23765). Never prints secrets: suspected API keys in scanned files
+are masked, and HTTP bodies shown in failures are scrubbed the same way.
 
 Usage:
   python qa/contract_check.py [--base-url URL] [--timeout SEC]
                               [--wait-seconds SEC] [--skip-post-mode]
-                              [--test-played]
+                              [--test-played] [--offline]
+
+--offline runs only the local (server-independent) checks: file presence,
+presets.js frozen IDs, secret scan, node --check. No HTTP request is made.
 
 Exit code: 0 = every executed check passed (SKIP/WARN allowed),
            1 = at least one FAIL (including "server unreachable").
@@ -36,7 +40,14 @@ FROZEN_LANGS = ["all", "ru", "en", "instrumental"]
 FROZEN_GENRES = [
     "pop", "rock", "hiphop", "synthwave", "lofi", "house",
     "dnb", "jazz", "indiefolk", "ambient", "orchestral",
+    "metal", "punk", "indiealt", "rnb", "funkdisco", "reggae",
+    "blues", "country", "chanson", "authorsong", "children",
+    "techno", "trance", "dubstep", "classical", "latin", "piano",
 ]
+# Minimum settings.duration the server accepts (it clamps 180..540 and treats
+# the value as a MINIMUM track length, not a target).
+MIN_DURATION_SEC = 180
+MAX_DURATION_SEC = 540
 
 ROOT = Path(__file__).resolve().parent.parent  # ace-radio/
 FRONT_FILES = ["index.html", "app.js", "styles.css", "presets.js"]
@@ -298,10 +309,30 @@ def check_presets(payload, rep: Report) -> None:
     rep.ok("GET /api/presets: top level is an object")
     expected = {"goals": FROZEN_GOALS, "langs": FROZEN_LANGS,
                 "genres": FROZEN_GENRES}
-    extra_keys = sorted(set(payload) - set(expected))
+    allowed_top = set(expected) | {"storage"}
+    extra_keys = sorted(set(payload) - allowed_top)
     if extra_keys:
         rep.warn("GET /api/presets: no unexpected top-level keys",
                  f"extra keys: {extra_keys}")
+    storage = payload.get("storage", MISSING)
+    if storage is MISSING:
+        rep.fail("GET /api/presets: 'storage' is an object", "key absent")
+    elif not isinstance(storage, dict):
+        rep.fail("GET /api/presets: 'storage' is an object",
+                 f"got {type_of(storage)}")
+    else:
+        td = storage.get("default_tracks_dir", MISSING)
+        drives = storage.get("drives", MISSING)
+        problems = []
+        if not isinstance(td, str) or not td:
+            problems.append(f"default_tracks_dir={type_of(td) if td is not MISSING else 'absent'}")
+        if not isinstance(drives, list):
+            problems.append(f"drives={type_of(drives) if drives is not MISSING else 'absent'}")
+        if problems:
+            rep.fail("GET /api/presets: 'storage' is an object", "; ".join(problems))
+        else:
+            rep.ok("GET /api/presets: 'storage' is an object",
+                   f"default_tracks_dir={td!r}, {len(drives)} drive(s)")
     for kind, frozen in expected.items():
         items = payload.get(kind, MISSING)
         label = f"GET /api/presets: '{kind}' is a list"
@@ -597,7 +628,7 @@ def check_post_mode(opener, base: str, timeout: float, rep: Report,
         "goal": "mix",
         "lang": "all",
         "buffer": 3,
-        "settings": {"duration": 120},
+        "settings": {"duration": MIN_DURATION_SEC},
     }
     try:
         status, _h, data = http(opener, "POST", base + "/api/radio/mode",
@@ -609,7 +640,8 @@ def check_post_mode(opener, base: str, timeout: float, rep: Report,
         snippet = scrub(data.decode("utf-8", "replace"))[:300].replace("\n", " ")
         rep.fail(name, f"HTTP {status}, body: {snippet}")
         return
-    rep.ok(name, "HTTP %d for goal=mix lang=all buffer=3 duration=120" % status)
+    rep.ok(name, "HTTP %d for goal=mix lang=all buffer=3 duration=%d"
+           % (status, MIN_DURATION_SEC))
     # Best-effort: the new mode should be reflected in state (may be async).
     payload, _st = get_json(opener, base + "/api/radio/state",
                             timeout=timeout, rep=rep,
@@ -625,6 +657,18 @@ def check_post_mode(opener, base: str, timeout: float, rep: Report,
         else:
             rep.warn("state.mode reflects POST mode (goal=mix)",
                      "mode in state has no string goal to compare")
+        settings = mode.get("settings") if isinstance(mode, dict) else None
+        dur = settings.get("duration") if isinstance(settings, dict) else None
+        if isinstance(dur, int) and not isinstance(dur, bool):
+            if MIN_DURATION_SEC <= dur <= MAX_DURATION_SEC:
+                rep.ok("state.mode.settings.duration within 180..540",
+                       f"duration={dur}")
+            else:
+                rep.fail("state.mode.settings.duration within 180..540",
+                         f"duration={dur} outside {MIN_DURATION_SEC}..{MAX_DURATION_SEC}")
+        else:
+            rep.warn("state.mode.settings.duration within 180..540",
+                     f"duration is {dur!r}")
 
 
 # ---------------------------------------------------------------------- main
@@ -642,6 +686,8 @@ def main(argv=None) -> int:
                     help="do not POST /api/radio/mode ( even with safe defaults)")
     ap.add_argument("--test-played", action="store_true",
                     help="also POST /api/radio/played for the current track")
+    ap.add_argument("--offline", action="store_true",
+                    help="run only local checks (no HTTP request at all)")
     args = ap.parse_args(argv)
 
     base = args.base_url.rstrip("/")
@@ -662,6 +708,10 @@ def main(argv=None) -> int:
             fn(rep)
         except Exception as exc:  # never panic
             rep.fail(label, f"unexpected error: {scrub(repr(exc))[:200]}")
+
+    if args.offline:
+        rep.summary()
+        return 0 if rep.failed == 0 else 1
 
     opener = make_opener()
     up = False

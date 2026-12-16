@@ -169,7 +169,7 @@ DEFAULT_SETTINGS = {
     "redo": 16,
     "score_batch": 4,
     "cfg_scale": 1.0,
-    "duration": 120,
+    "duration": 180,
     "crossfade_sec": 6,
     "diversity": {"enabled": True, "cooldown": 2, "strict": True},
 }
