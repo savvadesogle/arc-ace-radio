@@ -152,10 +152,15 @@ def main():
 
     def run_generate(job, raw_options):
         options = dict(raw_options or {})
-        options["fixed_window"] = True
+        # Evaluated streaming recipe (research/flash-quality/01-official-parameters.md
+        # §7): the DiT renders 768-frame windows, 256-frame acoustic context and
+        # redo=16 at every seam, so its context never leaves the trained window.
+        # Whole-song rendering (streaming off) passes the whole track through one
+        # DiT call and degraded on the 8-9 minute tracks.
+        options.pop("fixed_window", None)
         options.setdefault("abc", False)
         options.setdefault("music", True)
-        options.setdefault("streaming", False)
+        options.setdefault("streaming", True)
         options.setdefault("cfg_scale", 1.0)
         options.setdefault("concurrency", 1)
         try:

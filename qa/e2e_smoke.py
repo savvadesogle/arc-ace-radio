@@ -7,7 +7,7 @@ Waits for readiness at most 45s total (poll every 2s), then checks:
   audio (if a ready track exists: GET -> 200, Range bytes=0-1023 -> 206),
   POST /api/radio/mode safe payload (goal=mix, lang=all, genre_id=null,
   buffer=2, turbo=false, settings.duration=180 — the server clamps duration
-  to 180..540, 180 is the smallest valid minimum) — no heavy genre switch.
+  to 180..300, 180 is the smallest valid minimum) — no heavy genre switch.
 Missing turbo/storage = server still on old code -> FAIL/blocked lines.
 Usage: python qa/e2e_smoke.py [--base-url URL] [--wait-seconds SEC<=45]
 Exit: 0 = no FAIL, 1 = at least one FAIL.

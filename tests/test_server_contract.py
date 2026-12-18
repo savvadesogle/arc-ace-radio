@@ -193,13 +193,13 @@ class TestValidSettings(_ServerCase):
                                  self.base["cfg_scale"])
 
     # -- duration -----------------------------------------------------------
-    def test_duration_clamped_180_540(self):
+    def test_duration_clamped_180_300(self):
         self.assertEqual(self.v({"duration": 60})["duration"], 180)
         self.assertEqual(self.v({"duration": 120})["duration"], 180)
         self.assertEqual(self.v({"duration": 180})["duration"], 180)
         self.assertEqual(self.v({"duration": 300})["duration"], 300)
-        self.assertEqual(self.v({"duration": 540})["duration"], 540)
-        self.assertEqual(self.v({"duration": 720})["duration"], 540)
+        self.assertEqual(self.v({"duration": 540})["duration"], 300)
+        self.assertEqual(self.v({"duration": 720})["duration"], 300)
         # junk keeps base
         self.assertEqual(self.v({"duration": "3min"})["duration"],
                          self.base["duration"])

@@ -44,10 +44,10 @@ FROZEN_GENRES = [
     "blues", "country", "chanson", "authorsong", "children",
     "techno", "trance", "dubstep", "classical", "latin", "piano",
 ]
-# Minimum settings.duration the server accepts (it clamps 180..540 and treats
+# Minimum settings.duration the server accepts (it clamps 180..300 and treats
 # the value as a MINIMUM track length, not a target).
 MIN_DURATION_SEC = 180
-MAX_DURATION_SEC = 540
+MAX_DURATION_SEC = 300
 
 ROOT = Path(__file__).resolve().parent.parent  # ace-radio/
 FRONT_FILES = ["index.html", "app.js", "styles.css", "presets.js"]
@@ -661,13 +661,13 @@ def check_post_mode(opener, base: str, timeout: float, rep: Report,
         dur = settings.get("duration") if isinstance(settings, dict) else None
         if isinstance(dur, int) and not isinstance(dur, bool):
             if MIN_DURATION_SEC <= dur <= MAX_DURATION_SEC:
-                rep.ok("state.mode.settings.duration within 180..540",
+                rep.ok("state.mode.settings.duration within 180..300",
                        f"duration={dur}")
             else:
-                rep.fail("state.mode.settings.duration within 180..540",
+                rep.fail("state.mode.settings.duration within 180..300",
                          f"duration={dur} outside {MIN_DURATION_SEC}..{MAX_DURATION_SEC}")
         else:
-            rep.warn("state.mode.settings.duration within 180..540",
+            rep.warn("state.mode.settings.duration within 180..300",
                      f"duration is {dur!r}")
 
 

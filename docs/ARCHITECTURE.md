@@ -197,7 +197,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
    `{"op":"generate","job":"<track_id>","options":{...}}` в
    headless-воркер этого пула (`generator_worker.py`, AceMusic venv
    python, резидентные модели). Payload: `caption`, `lyrics`,
-   `abc=false`, `music=true`, `streaming=false`, `fixed_window=true`,
+   `abc=false`, `music=true`, `streaming=true` (окна 768 кадров, redo=16),
    `duration` (фактическая на трек), `seed`, `sampler` **lowercase**
    (`ab3`/`midpoint`/`euler16`/`euler`/`euler50`), `steps` (канонические:
    ab3=15, midpoint/euler16/euler=16, euler50=50), `redo`, `score_batch`,
@@ -266,8 +266,8 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 
 - `mode.genre_id = null` — жанр следует цели эфира; конкретный id —
   жанр закреплён пользователем. `settings.duration` — **минимум**
-  длительности (clamp 180..540; фактическая на трек — `random` от
-  минимума до 540, хранится в `requested_duration_sec`/`duration_sec`).
+  длительности (clamp 180..300; фактическая на трек — `random` от
+  минимума до 300, хранится в `requested_duration_sec`/`duration_sec`).
 - `mode.sampler` — только lowercase allowlist (`ab3`/`midpoint`/`euler16`/
   `euler`/`euler50`); `steps` канонизируются по сэмплеру (ab3=15,
   midpoint/euler16/euler=16, euler50=50).
@@ -314,7 +314,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | `audio_url` | string \| null | URL файла, `/audio/<id>.<ext>`; `null` у записи из `state_db`, если аудиофайл на диске не найден |
 | `audio_missing` | bool (опц.) | `true` — аудиофайла нет на диске (ready после восстановления или played-запись истории после prune): запись видна, но не играет |
 | `status` | string | `ready` / `generating` / `played` / `failed` |
-| `requested_duration_sec` | number | Запрошенная длительность трека (минимум..540) |
+| `requested_duration_sec` | number | Запрошенная длительность трека (минимум..300) |
 | `started_at` / `played_at` / `created_at` | ISO-строка | Времена трека; история сортируется по `played_at → started_at → created_at` |
 | `source` | string | `neuraldeep` / `fallback` / `orphan-wav` |
 | `pool_id` / `pool_port` | string / number | Пул (`pool-23765` / `pool-23766`), на котором трек генерировался |
@@ -393,12 +393,12 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Темп (`bpm`) | из caption/цели | Поле трека; в payload воркера `bpm` уходит, если выбран `pick_bpm` |
 | Пересчитать хвост (`redo`) | 16 | Параметр redo в воркере |
 | Обновление нотной записи (`score_batch`) | 4 | Параметр score batch в воркере |
-| Длительность (`duration`) | 180 — **минимум** | Clamp 180..540. На каждый трек один раз выбирается `random.randint(минимум, 540)`; фактическое значение идёт в NeuralDeep и в payload воркера. UI-опции минимума: 180/240/300/360/420/480/540 |
+| Длительность (`duration`) | 180 — **минимум** | Clamp 180..300. На каждый трек один раз выбирается `random.randint(минимум, 300)`; фактическое значение идёт в NeuralDeep и в payload воркера. UI-опции минимума: 180/240/300 |
 | Кроссфейд (`crossfade_sec`) | 6 | Длина склейки треков, 0..12 с |
 
 Payload в headless-воркер формируется из этих настроек: `caption`,
-`lyrics`, `abc=false`, `music=true`, `streaming=false`,
-`fixed_window=true`, `duration`, `seed`, `sampler`, `steps`, `redo`,
+`lyrics`, `abc=false`, `music=true`, `streaming=true`,
+`duration`, `seed`, `sampler`, `steps`, `redo`,
 `score_batch`, `cfg_scale=1.0`, `concurrency=1`, плюс `language`
 (`ru`/`en` для вокала) и `bpm` (при `pick_bpm`). `plan_caption` не
 отправляется.

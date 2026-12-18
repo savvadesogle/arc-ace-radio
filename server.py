@@ -583,6 +583,52 @@ SECONDARY_PORT = ACE_POOLS[1]["port"] if len(ACE_POOLS) > 1 else 23766
 ACE_EXE = os.environ.get("ACE_EXE", r"C:\Users\uuk\AppData\Local\ACE Music\acemusic.exe")
 ACE_PYTHON = os.environ.get("ACE_PYTHON", r"C:\Users\uuk\AppData\Local\acemusic\runtime\a9634a96ac687336a642f5d33aedf04282a51513e6a69f04025cf95a94bad9b2\venv\Scripts\python.exe")
 ACE_MODELS = os.environ.get("ACE_MODELS", r"C:\Users\uuk\.local\share\acemusic\models")
+# Flash precision the worker loads the models with (options.flash_precision:
+# BF16/8-bit/4-bit/FP8/MXFP8); empty leaves the runtime default. Pinned in the
+# track's generation recipe so a silent change in a runtime update stays visible.
+FLASH_PRECISION = (os.environ.get("RADIO_FLASH_PRECISION") or "").strip()
+if FLASH_PRECISION not in ("BF16", "8-bit", "4-bit", "FP8", "MXFP8"):
+    FLASH_PRECISION = ""
+_RUNTIME_VERSION = {}
+
+
+def runtime_package_version(package="acemusic"):
+    """Version the worker venv has installed for `package`, or None.
+
+    The server runs on the system interpreter while the package lives next to
+    ACE_PYTHON, so its dist-info is read instead of imported. Cached: the
+    runtime does not change while the radio runs.
+    """
+    if package in _RUNTIME_VERSION:
+        return _RUNTIME_VERSION[package]
+    version = None
+    venv = os.path.dirname(os.path.dirname(os.path.abspath(ACE_PYTHON)))
+    roots = [os.path.join(venv, "Lib", "site-packages")]
+    lib = os.path.join(venv, "lib")
+    if os.path.isdir(lib):
+        roots.extend(os.path.join(lib, name, "site-packages") for name in sorted(os.listdir(lib)))
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for entry in sorted(os.listdir(root)):
+            if not (entry.startswith(package + "-") and entry.endswith(".dist-info")):
+                continue
+            try:
+                with open(os.path.join(root, entry, "METADATA"), encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        if line.lower().startswith("version:"):
+                            version = line.split(":", 1)[1].strip() or None
+                            break
+            except OSError:
+                continue
+            if version:
+                break
+        if version:
+            break
+    _RUNTIME_VERSION[package] = version
+    return version
+
+
 ACE2_OUT = os.path.join(BASE_DIR, "ace2-outputs")
 _sec_lock = threading.Lock()
 _sec = {"proc": None, "pid": None, "managed": False, "status": "stopped", "attempts": 0, "log_fh": None, "generation": 0}
@@ -1268,17 +1314,20 @@ def _as_int(v):
 
 
 MIN_TRACK_DURATION_SEC = 180
-MAX_TRACK_DURATION_SEC = 540
+# Five minutes: the Flash DiT was evaluated on 768-frame windows (30.72 s) and
+# whole-song renders over 8-9 minutes showed audible degradation, so the radio
+# no longer asks for tracks past 300 s.
+MAX_TRACK_DURATION_SEC = 300
 
 
 def _min_duration_sec(settings):
-    """settings.duration is a MINIMUM: clamp 180..540, junk/bool/missing -> 180."""
+    """settings.duration is a MINIMUM: clamp 180..300, junk/bool/missing -> 180."""
     v = _as_int(settings.get("duration")) if isinstance(settings, dict) else None
     return _clamp(v, MIN_TRACK_DURATION_SEC, MAX_TRACK_DURATION_SEC) if v is not None else MIN_TRACK_DURATION_SEC
 
 
 def _choose_requested_duration_sec(settings, *sources, rng=None):
-    """Uniform random int in [max(180, settings.duration), 540]; honours an
+    """Uniform random int in [max(180, settings.duration), 300]; honours an
     already-chosen requested_duration_sec from track/pick (raised to minimum)."""
     lo = _min_duration_sec(settings)
     for src in sources:
@@ -2208,8 +2257,10 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         "lyrics": lyrics,
         "abc": False,
         "music": True,
-        "streaming": False,
-        "fixed_window": True,
+        # Streaming (the evaluated recipe): the DiT renders 768-frame windows
+        # with redo=16, so its context stays inside the trained window and a
+        # seam every 20.48 s is local instead of a whole-song pass.
+        "streaming": True,
         "duration": duration,
         "seed": settings.get("seed", -1),
         "sampler": normalize_sampler(settings.get("sampler", "ab3")),
@@ -2223,6 +2274,8 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         payload["language"] = source_lang
     if pick_bpm:
         payload["bpm"] = int(pick_bpm)
+    if FLASH_PRECISION:
+        payload["flash_precision"] = FLASH_PRECISION
     # Full generation recipe, persisted with the track record and in the
     # <id>.json metadata sidecar (see TRACK METADATA block): exactly what was
     # asked from the idea generator and from the worker, with what settings.
@@ -2256,6 +2309,10 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
             "pool_id": pool.get("id"),
             "pool_port": pool.get("port"),
             "generator": os.environ.get("RADIO_GENERATOR", "headless"),
+            # Pinned runtime identity: an update that swapped the package
+            # version or the loaded precision stops being a silent change.
+            "acemusic": runtime_package_version(),
+            "flash_precision": FLASH_PRECISION or None,
         },
         "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
     }
@@ -2319,6 +2376,11 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         "seed": result.get("seed"),
         "metadata": copy.deepcopy(meta),
         "attempts": attempt + 1,
+        "runtime": {
+            "acemusic": runtime_package_version(),
+            "flash_precision": FLASH_PRECISION or None,
+            "streaming": payload.get("streaming"),
+        },
     }
     # The seed actually used: the worker resolves -1 and reports it in `done`;
     # metadata may echo it too; otherwise the requested payload seed stands.

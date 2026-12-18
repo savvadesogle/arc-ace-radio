@@ -2,11 +2,11 @@
 """Duration contract for server.py (offline, stdlib unittest only).
 
 Contract:
-  settings.duration is a MINIMUM track length, clamped to 180..540.
+  settings.duration is a MINIMUM track length, clamped to 180..300.
   Junk / bool / missing / non-integer float -> 180 (the minimum).
   _choose_requested_duration_sec picks the requested duration uniformly in
-  [min, 540] and honours an already-chosen requested_duration_sec (raised to
-  the minimum, capped at 540).
+  [min, 300] and honours an already-chosen requested_duration_sec (raised to
+  the minimum, capped at 300).
 
 Imports server.py from ace-radio/ (parent of tests/); importing it never
 starts the HTTP server, the producer threads or AceMusic.
@@ -35,7 +35,7 @@ except Exception as exc:  # pragma: no cover - import failure path
 
 
 MIN_D = 180
-MAX_D = 540
+MAX_D = 300
 
 
 class TestDurationConstants(unittest.TestCase):
@@ -44,7 +44,7 @@ class TestDurationConstants(unittest.TestCase):
             self.fail(f"BLOCKED: cannot import server/presets from "
                       f"{BASE_DIR}: {_IMPORT_ERROR!r}")
 
-    def test_constants_are_the_frozen_180_540_range(self):
+    def test_constants_are_the_frozen_180_300_range(self):
         self.assertEqual(server.MIN_TRACK_DURATION_SEC, MIN_D)
         self.assertEqual(server.MAX_TRACK_DURATION_SEC, MAX_D)
 
@@ -60,7 +60,7 @@ class TestMinDurationSec(unittest.TestCase):
                       f"{BASE_DIR}: {_IMPORT_ERROR!r}")
 
     def test_valid_values_pass_through_inside_range(self):
-        for v in (180, 181, 240, 300, 539, 540):
+        for v in (180, 181, 240, 290, 300):
             with self.subTest(duration=v):
                 self.assertEqual(server._min_duration_sec({"duration": v}), v)
 
@@ -69,8 +69,8 @@ class TestMinDurationSec(unittest.TestCase):
             with self.subTest(duration=v):
                 self.assertEqual(server._min_duration_sec({"duration": v}), MIN_D)
 
-    def test_above_maximum_clamps_to_540(self):
-        for v in (541, 900, 10 ** 6):
+    def test_above_maximum_clamps_to_300(self):
+        for v in (301, 540, 541, 900, 10 ** 6):
             with self.subTest(duration=v):
                 self.assertEqual(server._min_duration_sec({"duration": v}), MAX_D)
 
@@ -113,15 +113,15 @@ class TestChooseRequestedDuration(unittest.TestCase):
         try:
             random.seed(99)
             for _ in range(300):
-                v = server._choose_requested_duration_sec({"duration": 400})
-                self.assertTrue(400 <= v <= MAX_D, v)
+                v = server._choose_requested_duration_sec({"duration": 280})
+                self.assertTrue(280 <= v <= MAX_D, v)
         finally:
             random.setstate(rng_state)
 
     def test_existing_requested_duration_is_honoured(self):
         val = server._choose_requested_duration_sec(
-            {"duration": MIN_D}, {"requested_duration_sec": 300})
-        self.assertEqual(val, 300)
+            {"duration": MIN_D}, {"requested_duration_sec": 260})
+        self.assertEqual(val, 260)
 
     def test_existing_requested_below_minimum_is_raised(self):
         for low in (0, 60, 120, 179):
@@ -142,9 +142,9 @@ class TestChooseRequestedDuration(unittest.TestCase):
         # track wins over pick (sources are checked left to right).
         val = server._choose_requested_duration_sec(
             {"duration": MIN_D},
-            {"requested_duration_sec": 420},
+            {"requested_duration_sec": 280},
             {"requested_duration_sec": 200})
-        self.assertEqual(val, 420)
+        self.assertEqual(val, 280)
 
     def test_sources_without_requested_duration_fall_through(self):
         val = server._choose_requested_duration_sec(
@@ -170,7 +170,7 @@ class TestChooseRequestedDuration(unittest.TestCase):
         try:
             random.seed(2024)
             for settings in ({"duration": 180}, {"duration": 210},
-                             {"duration": 540}, {"duration": "junk"},
+                             {"duration": 300}, {"duration": "junk"},
                              {"duration": None}, {}):
                 lo = server._min_duration_sec(settings)
                 for _ in range(50):
@@ -188,15 +188,17 @@ class TestValidSettingsDuration(unittest.TestCase):
                       f"{BASE_DIR}: {_IMPORT_ERROR!r}")
         self.base = dict(P.DEFAULT_SETTINGS)
 
-    def test_clamped_to_180_540(self):
+    def test_clamped_to_180_300(self):
         self.assertEqual(
             server._valid_settings({"duration": 120}, self.base)["duration"], 180)
         self.assertEqual(
             server._valid_settings({"duration": 180}, self.base)["duration"], 180)
         self.assertEqual(
-            server._valid_settings({"duration": 540}, self.base)["duration"], 540)
+            server._valid_settings({"duration": 300}, self.base)["duration"], 300)
         self.assertEqual(
-            server._valid_settings({"duration": 9999}, self.base)["duration"], 540)
+            server._valid_settings({"duration": 540}, self.base)["duration"], 300)
+        self.assertEqual(
+            server._valid_settings({"duration": 9999}, self.base)["duration"], 300)
         self.assertEqual(
             server._valid_settings({"duration": -10}, self.base)["duration"], 180)
 

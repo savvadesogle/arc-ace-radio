@@ -69,6 +69,7 @@ var els = {
   eqToggle: $('eqToggleBtn'),
   lyricsBtn: $('lyricsBtn'),
   skipBtn: $('skipBtn'),
+  resetAudioBtn: $('resetAudioBtn'),
   nextLabel: $('nextLabel'),
   saveBtn: $('saveBtn'),
   genNotice: $('genNotice'),
@@ -197,13 +198,15 @@ function resetDeckGains() {
       // cancelScheduledValues(0) снимает и уже запланированные будущие
       // setValueAtTime кроссфейда: иначе в Firefox после swap curGain
       // оставался ~0.08, nextGain ~0.997 и новый основной трек звучал тихо.
-      audioGraph.curGain.gain.cancelScheduledValues(0);
-      audioGraph.curGain.gain.setValueAtTime(1, now);
+      try { audioGraph.curGain.gain.cancelScheduledValues(0); } catch (e) { /* noop */ }
+      try { audioGraph.curGain.gain.setValueAtTime(1, now); } catch (e) { /* noop */ }
       audioGraph.curGain.gain.value = 1;
     }
     if (audioGraph.nextGain) {
-      audioGraph.nextGain.gain.cancelScheduledValues(0);
-      audioGraph.nextGain.gain.setValueAtTime(0, now);
+      try { audioGraph.nextGain.gain.cancelScheduledValues(0); } catch (e) { /* noop */ }
+      try { audioGraph.nextGain.gain.setValueAtTime(0, now); } catch (e) { /* noop */ }
+      // Принудительно: next-дека вне кроссфейда обязана быть беззвучной,
+      // иначе её хвост слышен поверх следующего трека (эхо/гребёнка).
       audioGraph.nextGain.gain.value = 0;
     }
   } catch (e) { /* noop */ }
@@ -211,6 +214,11 @@ function resetDeckGains() {
 
 function pauseNextPlayer() {
   try { els.nextPlayer.pause(); } catch (e) { /* noop */ }
+  // Инвариант проверяем по фактическому состоянию элемента: pause() мог
+  // не сработать (или дека успела стартовать снова) — глушим до конца.
+  if (els.nextPlayer && !els.nextPlayer.paused) {
+    try { els.nextPlayer.pause(); } catch (e) { /* noop */ }
+  }
 }
 
 function cancelCrossfade(resetNext) {
@@ -576,19 +584,19 @@ function clampCrossfade(value) {
   return Math.max(0, Math.min(12, n));
 }
 
-var DURATION_MIN_OPTIONS = [180, 240, 300, 360, 420, 480, 540];
+var DURATION_MIN_OPTIONS = [180, 240, 300];
 
 function normalizeDuration(value) {
-  // Минимум 180 сек (3 мин); junk/пусто/<180 -> 180; >540 -> 540.
+  // Минимум 180 сек (3 мин); junk/пусто/<180 -> 180; >300 -> 300.
   // Нестандартное значение округляем вверх до ближайшей опции, чтобы не понизить
-  // серверный минимум молча (например 511 -> 540).
+  // серверный минимум молча (например 251 -> 300).
   var n = parseInt(value, 10);
   if (isNaN(n) || n < 180) return 180;
-  if (n > 540) return 540;
+  if (n > 300) return 300;
   for (var i = 0; i < DURATION_MIN_OPTIONS.length; i++) {
     if (DURATION_MIN_OPTIONS[i] >= n) return DURATION_MIN_OPTIONS[i];
   }
-  return 540;
+  return 300;
 }
 
 function readDurationFromUi() {
@@ -2310,6 +2318,11 @@ function finishCrossfade(token) {
     if (isFinite(nt) && nt > 0) pos = nt;
   } catch (e) { /* noop */ }
   pauseNextPlayer();
+  // После свапа next-дека не должна звучать: её хвост дал бы эхо поверх
+  // нового трека, пока nextGain ещё не сброшен в 0.
+  if (!els.nextPlayer.paused) {
+    try { els.nextPlayer.pause(); } catch (e) { /* noop */ }
+  }
   resetDeckGains();
   els.player.dataset.trackId = String(to.id);
   els.player.src = to.audio_url;
@@ -2631,7 +2644,14 @@ function ensureAudioGraph() {
     return;
   }
   try {
-    var ctx = new AC();
+    // 48 kHz совпадает с файлами (Ogg Opus 48 кГц): граф не ресемплит вход.
+    // Если браузер/устройство не даёт запросить частоту — обычный контекст.
+    var ctx;
+    try {
+      ctx = new AC({sampleRate: 48000});
+    } catch (e) {
+      ctx = new AC();
+    }
     var source = ctx.createMediaElementSource(els.player);
 
     var filters = EQ_FREQS.map(function (freq) {
@@ -3158,31 +3178,129 @@ if (els.genreSearch) {
 
 /* ============================ События аудио ============================ */
 
-els.player.addEventListener('play', function () {
-  applyPendingResume();
-  applyManualSkipFadeOnPlay();
-  setPlayIconFromAudio();
-  savePlaybackPosition(true);
-  if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
-    audioGraph.ctx.resume().catch(function () {});
-  }
-});
-[els.player, els.nextPlayer].forEach(function (deck) {
-  deck.addEventListener('pause', function () {
-    onDeckPause(deck);
-    if (deck === els.player) savePlaybackPosition(true);
+// Слушатели привязаны к самим элементам: resetAudioGraph() заменяет <audio>
+// свежими (createMediaElementSource нельзя вызвать на том же элементе дважды)
+// и вызывает эту функцию заново.
+function bindDeckEvents() {
+  els.player.addEventListener('play', function () {
+    applyPendingResume();
+    applyManualSkipFadeOnPlay();
+    setPlayIconFromAudio();
+    savePlaybackPosition(true);
+    if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
+      audioGraph.ctx.resume().catch(function () {});
+    }
   });
-  deck.addEventListener('ended', function () { onDeckEnded(deck); });
-  deck.addEventListener('timeupdate', function () { onDeckTimeupdate(deck); });
-});
-els.player.addEventListener('loadedmetadata', function () {
-  if (!applyPendingResume()) updateTimes();
-  setPlayIconFromAudio();
-});
-els.player.addEventListener('error', function () {
-  // Файл мог уже исчезнуть с сервера — просто ждём следующий поллинг.
-  setPlayIconFromAudio();
-});
+  [els.player, els.nextPlayer].forEach(function (deck) {
+    deck.addEventListener('pause', function () {
+      onDeckPause(deck);
+      if (deck === els.player) savePlaybackPosition(true);
+    });
+    deck.addEventListener('ended', function () { onDeckEnded(deck); });
+    deck.addEventListener('timeupdate', function () { onDeckTimeupdate(deck); });
+  });
+  els.player.addEventListener('loadedmetadata', function () {
+    if (!applyPendingResume()) updateTimes();
+    setPlayIconFromAudio();
+  });
+  els.player.addEventListener('error', function () {
+    // Файл мог уже исчезнуть с сервера — просто ждём следующий поллинг.
+    setPlayIconFromAudio();
+  });
+}
+bindDeckEvents();
+
+// ?debug в URL: плавающая диагностика звукового тракта (состояние ctx,
+// частоты, громкости обеих дек и текущий трек).
+var DEBUG_AUDIO = /[?&#]debug\b/.test(location.search + location.hash);
+
+function updateAudioDebug() {
+  if (!DEBUG_AUDIO) return;
+  var box = document.getElementById('audioDebug');
+  if (!box) {
+    box = document.createElement('pre');
+    box.id = 'audioDebug';
+    box.style.cssText = 'position:fixed;left:8px;bottom:8px;margin:0;padding:6px 8px;' +
+      'background:rgba(0,0,0,.72);color:#9fe8ff;font:11px/1.35 monospace;z-index:9999;' +
+      'pointer-events:none;white-space:pre;border-radius:6px';
+    document.body.appendChild(box);
+  }
+  var g = audioGraph;
+  box.textContent =
+    'ctx: ' + (g.ctx ? g.ctx.state + ' @' + g.ctx.sampleRate + ' Hz' : 'none') + '\n' +
+    'player.paused: ' + els.player.paused + '  nextPlayer.paused: ' + els.nextPlayer.paused + '\n' +
+    'curGain: ' + (g.curGain ? g.curGain.gain.value.toFixed(3) : '-') +
+    '  nextGain: ' + (g.nextGain ? g.nextGain.gain.value.toFixed(3) : '-') + '\n' +
+    'trackId: ' + (els.player.dataset.trackId || '-');
+}
+
+// «Сбросить звук»: закрыть AudioContext, заменить обе деки свежими <audio>
+// (createMediaElementSource на том же элементе дважды не создаётся) и собрать
+// граф заново — лечит залипшее состояние ctx/дек без перезагрузки страницы.
+function resetAudioGraph() {
+  var trackId = els.player.dataset.trackId || '';
+  var src = els.player.getAttribute('src') || '';
+  var position = 0;
+  var wasPlaying = false;
+  try {
+    position = els.player.currentTime || 0;
+    wasPlaying = !els.player.paused && !els.player.ended;
+  } catch (e) { /* noop */ }
+  if (crossfade.active || crossfade.paused) cancelCrossfade(true);
+  suppressPauseBriefly();
+  try { els.player.pause(); } catch (e) { /* noop */ }
+  pauseNextPlayer();
+
+  var old = audioGraph.ctx;
+  audioGraph.ctx = null;
+  audioGraph.filters = [];
+  audioGraph.analyser = null;
+  audioGraph.master = null;
+  audioGraph.curGain = null;
+  audioGraph.nextGain = null;
+  audioGraph.nextSource = null;
+  audioGraph.ready = false;
+  audioGraph.failed = false;
+  if (old) {
+    try {
+      var closing = old.close();
+      if (closing && closing.catch) closing.catch(function () {});
+    } catch (e) { /* noop */ }
+  }
+
+  var fresh = document.createElement('audio');
+  fresh.id = 'player';
+  fresh.preload = 'auto';
+  els.player.parentNode.replaceChild(fresh, els.player);
+  els.player = fresh;
+  var freshNext = document.createElement('audio');
+  freshNext.id = 'nextPlayer';
+  freshNext.preload = 'auto';
+  freshNext.className = els.nextPlayer.className || 'hidden-audio';
+  els.nextPlayer.parentNode.replaceChild(freshNext, els.nextPlayer);
+  els.nextPlayer = freshNext;
+  bindDeckEvents();
+
+  if (src) {
+    els.player.dataset.trackId = trackId;
+    els.player.src = src;
+    els.player.load();
+  }
+  ensureAudioGraph();
+  applyVolume();
+  applyEqGains();
+
+  if (src) {
+    els.player.addEventListener('loadedmetadata', function () {
+      try {
+        var end = isFinite(els.player.duration) ? els.player.duration : position;
+        if (position > 0) els.player.currentTime = Math.max(0, Math.min(position, Math.max(0, end - 0.25)));
+      } catch (e) { /* noop */ }
+      if (wasPlaying) safePlay();
+    }, { once: true });
+  }
+  updateAudioDebug();
+}
 
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'hidden') savePlaybackPosition(true);
@@ -3219,6 +3337,13 @@ function init() {
   refreshPresetsFromServer();
   startPolling();
   setInterval(paintNextLabel, 1000);
+  if (els.resetAudioBtn) {
+    els.resetAudioBtn.addEventListener('click', function () { resetAudioGraph(); });
+  }
+  if (DEBUG_AUDIO) {
+    updateAudioDebug();
+    setInterval(updateAudioDebug, 500);
+  }
 }
 
 if (document.readyState === 'loading') {

@@ -124,7 +124,8 @@ payload воркера), `idea` (source/model/args), `pick`, `mode` (снимо�
   `.wav` остаётся для старых треков и когда нет ffmpeg) и
   просит воркер удалить сессию (`op:"discard"`).
 - Payload в воркер: `caption`, `lyrics`, `abc=false`, `music=true`,
-  `streaming=false`, `fixed_window=true`, `duration` (фактическая на трек),
+  `streaming=true` (окна 768 кадров, redo=16 — evaluated-рецептура; whole-song
+  на 8–9 минутах деградировал), `duration` (фактическая на трек),
   `seed`, `sampler`, `steps`, `redo`, `score_batch`, `cfg_scale=1.0`,
   `concurrency=1`, плюс `language` (`ru`/`en`, только для вокала) и `bpm`
   (если был выбран `pick_bpm`). `plan_caption` **не отправляется**.
@@ -153,13 +154,20 @@ payload воркера), `idea` (source/model/args), `pick`, `mode` (снимо�
   `indiealt`, `rnb`, `funkdisco`, `reggae`, `blues`, `country`, `chanson`,
   `authorsong`, `children`, `techno`, `trance`, `dubstep`, `classical`,
   `latin`, `piano` (полный список — `GET /api/presets`).
-- `settings.duration` — **минимум** длительности (clamp 180..540, дефолт 180):
-  на каждый трек сервер один раз выбирает `random.randint(минимум, 540)`.
-  UI-опции минимума: 180/240/300/360/420/480/540.
+- `settings.duration` — **минимум** длительности (clamp 180..300, дефолт 180):
+  на каждый трек сервер один раз выбирает `random.randint(минимум, 300)`.
+  UI-опции минимума: 180/240/300. Верх 300 с: Flash DiT обучен на окнах
+  768 кадров (30.72 с), whole-song рендер на 8–9 минут давал деградацию.
 - `sampler` — **lowercase** allowlist: `ab3`, `midpoint`, `euler16`,
   `euler`, `euler50` (иначе `ab3`). Канонические `steps` по сэмплеру:
   `ab3=15`, `midpoint=16`, `euler16=16`, `euler=16`, `euler50=50`.
 - `cfg_scale = 1.0` по умолчанию; `redo` ∈ {12,16,32}; `score_batch` ∈ {4,8}.
+- Рендер — **streaming** (окна 768 кадров, redo=16; env не нужен):
+  `generator_worker.py` больше не включает `fixed_window`/whole-song.
+  `RADIO_FLASH_PRECISION` (`BF16`/`8-bit`/`4-bit`/`FP8`/`MXFP8`) — если задан,
+  уходит в payload как `flash_precision`; в каждом треке пишутся
+  `generation.worker.acemusic` (версия пакета из venv воркера) и
+  `generation.result.runtime` — чтобы обновление рантайма не было «тихим».
 - `language` (`ru`/`en`) — поле вокала (язык текста и пения); `bpm` — поле трека (темп).
 - `plan_caption` в контракт **не входит** и не отправляется.
 
