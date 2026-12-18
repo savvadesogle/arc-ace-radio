@@ -98,6 +98,14 @@ def main():
             self.job = job
             self.last_metadata = None
 
+        def total_frames(self):
+            """Music-token budget of the requested duration (25 frames/s), or None."""
+            try:
+                duration = float(self.options.get("duration") or 0)
+            except Exception:
+                return None
+            return max(1, int(round(duration * 25))) if duration > 0 else None
+
         def emit(self, event, **fields):
             super().emit(event, **fields)
             try:
@@ -109,6 +117,21 @@ def main():
                         "current": fields.get("current"),
                         "total": fields.get("total"),
                     })
+                elif event == "decoder" and fields.get("end") is not None:
+                    # Streaming renders window by window: the runtime reports
+                    # music progress only until the first window is committed,
+                    # so publish each decoded window's frame frontier instead
+                    # (otherwise the card freezes at first_window 256/256).
+                    total = self.total_frames()
+                    end = int(fields.get("end") or 0)
+                    if total and end > 0:
+                        send({
+                            "event": "generation_progress",
+                            "job": self.job,
+                            "stage": "window",
+                            "current": min(end, total),
+                            "total": total,
+                        })
                 elif event == "metadata":
                     meta = fields.get("metadata")
                     if isinstance(meta, dict):
