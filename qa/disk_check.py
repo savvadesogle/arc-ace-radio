@@ -301,24 +301,32 @@ def collect_ready_ids(state_payload: dict) -> list[str]:
 
 def check_audio(opener, base: str, ids: list[str], label: str,
                 rep: Report, timeout: float) -> None:
-    name = f"audio WAVs served after {label}"
+    name = f"audio files served after {label}"
     if not ids:
         rep.skip(name, "no ready tracks in the initial state, nothing to probe")
         return
     probe = ids[:MAX_AUDIO_IDS]
     good, bad = [], []
     for tid in probe:
-        url = f"{base}/audio/{urllib.parse.quote(tid, safe='')}.wav"
-        try:
-            status, _h, _b = http(
-                opener, "GET", url, timeout=max(timeout, 10.0),
-                headers={"Range": "bytes=0-1023"}, read_limit=8192,
-            )
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            bad.append(f"{tid}: {scrub(repr(exc))[:120]}")
-            continue
+        quoted = urllib.parse.quote(tid, safe="")
+        status = None
+        err = None
+        for ext in (".opus", ".wav"):
+            url = f"{base}/audio/{quoted}{ext}"
+            try:
+                status, _h, _b = http(
+                    opener, "GET", url, timeout=max(timeout, 10.0),
+                    headers={"Range": "bytes=0-1023"}, read_limit=8192,
+                )
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                err = f"{tid}: {scrub(repr(exc))[:120]}"
+                continue
+            if status in (200, 206):
+                break
         if status in (200, 206):
             good.append(f"{tid}={status}")
+        elif err:
+            bad.append(err)
         else:
             bad.append(f"{tid}: HTTP {status}")
     detail = f"{len(good)}/{len(probe)} probed id(s) answered 200/206 ({', '.join(good[:5])})"

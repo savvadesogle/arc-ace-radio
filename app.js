@@ -11,6 +11,20 @@
 var POLL_MS = 2000;
 var STORE_KEY = 'neuroRadio.favorites.v1';
 var EQ_STORE_KEY = 'neuroRadio.eq.v1';
+var PLAYBACK_POS_KEY = 'neuroRadio.playbackPos.v1';
+var RESUME_SETTING_KEY = 'neuroRadio.resumePlayback.v1';
+var pendingResume = null;   // {id, time} — позиция для восстановления после reload
+var pendingAutoplay = false;
+var lastPosSaveAt = 0;
+var restoreChecked = false;
+var serverWasDown = false;
+var wantResumeAfterReconnect = null;
+var autoplayUnlockArmed = false;
+var pendingUnlockHandlers = null;
+var MANUAL_SKIP_FADE_SEC = 3;   // ручной «Следующий»: новый трек входит тише 3 с
+var manualSkipFadePending = false;
+var manualSkipFadeDeadline = 0;
+var manualFadeElemTimer = null;
 var EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 var EQ_FREQ_LABELS = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 var EQ_PRESETS = {
@@ -78,6 +92,7 @@ var els = {
   setDuration: $('setDuration'),
   setCrossfade: $('setCrossfade'),
   crossfadeVal: $('crossfadeVal'),
+  setResumePlayback: $('setResumePlayback'),
   setTurbo: $('setTurbo'),
   setDivEnabled: $('setDivEnabled'),
   setDivCooldown: $('setDivCooldown'),
@@ -95,10 +110,10 @@ var els = {
   cacheReady: $('cacheReady'),
   cacheReadyEmpty: $('cacheReadyEmpty'),
   cacheGenerating: $('cacheGenerating'),
-  cacheGenTitle: $('cacheGenTitle'),
-  cacheGenMeta: $('cacheGenMeta'),
-  cacheGenBar: $('cacheGenBar'),
-  cacheGenProgress: $('cacheGenProgress'),
+  pinnedGenreNote: $('pinnedGenreNote'),
+  cachePlanned: $('cachePlanned'),
+  cachePlannedTitle: $('cachePlannedTitle'),
+  cachePlannedNote: $('cachePlannedNote'),
   recentChips: $('recentChips'),
   recentNote: $('recentNote'),
   genreSearch: $('genreSearch'),
@@ -119,6 +134,7 @@ var state = {
   nowPlaying: null,        // track | null (с сервера)
   ready: [],
   generating: null,
+  generatingTracks: [],    // все активные генерации (TURBO: по одной на пул)
   history: [],
   cache: null,           // state.cache с сервера (может отсутствовать у старого сервера)
   pools: [],             // state.pools с сервера (может отсутствовать)
@@ -149,6 +165,7 @@ var state = {
   eqOn: true,
   eqPreset: 'flat',
   eqGains: EQ_PRESETS.flat.slice(),
+  resumePlayback: true,    // запоминать позицию и продолжать игру после перезагрузки
   settingsDirty: false
 };
 
@@ -177,12 +194,17 @@ function resetDeckGains() {
   var now = audioGraph.ctx.currentTime;
   try {
     if (audioGraph.curGain) {
-      audioGraph.curGain.gain.cancelScheduledValues(now);
-      audioGraph.curGain.gain.setTargetAtTime(1, now, 0.01);
+      // cancelScheduledValues(0) снимает и уже запланированные будущие
+      // setValueAtTime кроссфейда: иначе в Firefox после swap curGain
+      // оставался ~0.08, nextGain ~0.997 и новый основной трек звучал тихо.
+      audioGraph.curGain.gain.cancelScheduledValues(0);
+      audioGraph.curGain.gain.setValueAtTime(1, now);
+      audioGraph.curGain.gain.value = 1;
     }
     if (audioGraph.nextGain) {
-      audioGraph.nextGain.gain.cancelScheduledValues(now);
-      audioGraph.nextGain.gain.setTargetAtTime(0, now, 0.01);
+      audioGraph.nextGain.gain.cancelScheduledValues(0);
+      audioGraph.nextGain.gain.setValueAtTime(0, now);
+      audioGraph.nextGain.gain.value = 0;
     }
   } catch (e) { /* noop */ }
 }
@@ -325,10 +347,15 @@ function isFav(track) {
 }
 
 function emitFavorites() {
-  if (state.nowPlaying) els.saveBtn.classList.toggle('is-saved', isFav(state.nowPlaying));
-  els.saveBtn.textContent = (state.nowPlaying && isFav(state.nowPlaying))
-    ? '🔖 Сохранено'
-    : '🔖 Сохранить';
+  if (!els.saveBtn) return;
+  // Берём именно активный трек: при повторе из истории это replayTrack,
+  // а не live-трек state.nowPlaying.
+  var t = activeTrackForDisplay();
+  var saved = isFav(t);
+  els.saveBtn.classList.toggle('is-saved', saved);
+  els.saveBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+  els.saveBtn.textContent = saved ? '✓ Сохранено' : '🔖 Сохранить';
+  els.saveBtn.title = saved ? 'Убрать трек из избранного' : 'Сохранить трек в избранное';
 }
 
 /* ============================ API ============================ */
@@ -358,6 +385,7 @@ function apiPost(path, body) {
 }
 
 function setServerOk(ok) {
+  if (!ok) markServerDown();
   if (ok === state.serverOk) return;
   state.serverOk = ok;
   els.banner.classList.toggle('hidden', ok);
@@ -365,6 +393,87 @@ function setServerOk(ok) {
     els.trackTitle.textContent = 'Сервер радио не отвечает';
     els.trackSub.textContent = 'пытаемся переподключиться…';
   }
+}
+
+function markServerDown() {
+  serverWasDown = true;
+  if (!resumePlaybackEnabled()) { wantResumeAfterReconnect = null; return; }
+  var id = els.player.dataset.trackId;
+  if (state.playIntent && !pausedByUser && id && els.player.getAttribute('src') &&
+      !els.player.ended) {
+    wantResumeAfterReconnect = {
+      id: String(id),
+      time: Number(els.player.currentTime) || 0,
+      playing: true,
+      replaying: !!(state.replaying && state.replayTrack &&
+        String(state.replayTrack.id) === String(id))
+    };
+  }
+}
+
+function afterStateApplied(wasDown) {
+  if (!restoreChecked) {
+    restoreChecked = true;
+    serverWasDown = false;
+    wantResumeAfterReconnect = null;
+    restorePlaybackAfterLoad();
+    return;
+  }
+  if (wasDown && wantResumeAfterReconnect) {
+    var cp = wantResumeAfterReconnect;
+    wantResumeAfterReconnect = null;
+    recoverAfterReconnect(cp);
+  }
+}
+
+function restorePlaybackAfterLoad() {
+  if (!resumePlaybackEnabled()) return false;
+  var cp = readPlaybackCheckpoint();
+  if (!cp || !cp.playing) return false;
+  if (cp.replaying) {
+    var tr = findTrackById(cp.id);
+    if (!tr || !tr.audio_url) return false;
+    state.playIntent = true;
+    pausedByUser = false;
+    startReplay(tr, cp.time);
+    return true;
+  }
+  if (state.nowPlaying && String(state.nowPlaying.id) === cp.id && state.nowPlaying.audio_url) {
+    state.playIntent = true;
+    pausedByUser = false;
+    // ensurePlaybackTrack загрузит трек с autoplay=true и применит pendingResume.
+    return true;
+  }
+  return false;
+}
+
+function recoverAfterReconnect(cp) {
+  if (!resumePlaybackEnabled() || !cp || !cp.playing) return;
+  var src = els.player.getAttribute('src');
+  if (cp.replaying) {
+    var replayStillOk = state.replaying && state.replayTrack &&
+      String(state.replayTrack.id) === String(cp.id) && src &&
+      !els.player.error && !els.player.paused && !els.player.ended;
+    if (replayStillOk) return;
+    var tr = findTrackById(cp.id);
+    if (tr && tr.audio_url) {
+      state.playIntent = true;
+      pausedByUser = false;
+      startReplay(tr, cp.time);
+    }
+    return;
+  }
+  if (!(state.nowPlaying && String(state.nowPlaying.id) === String(cp.id) &&
+      state.nowPlaying.audio_url)) return;
+  var liveStillOk = !state.replaying && src &&
+    String(els.player.dataset.trackId) === String(cp.id) &&
+    !els.player.error && !els.player.paused && !els.player.ended;
+  if (liveStillOk) return;
+  state.playIntent = true;
+  pausedByUser = false;
+  writePlaybackCheckpoint(cp);
+  els.player.dataset.trackId = '';
+  loadTrackIntoPlayer(state.nowPlaying, true);
 }
 
 function refreshPresetsFromServer() {
@@ -396,7 +505,9 @@ function applyServerState(s) {
   state.mode = s.mode || state.mode;
   state.nowPlaying = s.now_playing || null;
   state.ready = Array.isArray(s.ready) ? s.ready : [];
-  state.generating = s.generating || null;
+  state.generatingTracks = Array.isArray(s.generating_tracks) ? s.generating_tracks
+    : (s.generating ? [s.generating] : []);
+  state.generating = s.generating || state.generatingTracks[0] || null;
   state.history = Array.isArray(s.history) ? s.history : [];
   // Новые поля контракта C: могут отсутствовать у старого сервера — читаем защитно.
   state.cache = (s.cache && typeof s.cache === 'object') ? s.cache : null;
@@ -423,10 +534,13 @@ function applyServerState(s) {
 function pollState() {
   return apiGet('/api/radio/state')
     .then(function (s) {
+      var wasDown = serverWasDown;
+      serverWasDown = false;
       // Сервер ответил — локальные ошибки рендера/плеера не должны рисовать баннер «не отвечает».
       setServerOk(true);
       try {
         applyServerState(s);
+        afterStateApplied(wasDown);
         // Игрок: если эфир сменил трек, а пользователь просил играть — запускаем.
         // ensurePlaybackTrack сам уважает replay (state.replaying -> return).
         ensurePlaybackTrack();
@@ -546,10 +660,18 @@ function postMode(partial) {
   // dirty НЕ снимаем здесь: снимает только syncModeUi, когда сервер подтвердил значения.
   return apiPost('/api/radio/mode', mode)
     .then(function (s) {
-      setServerOk(true);
       try {
-        if (s) applyServerState(s);
-        else pollState();
+        if (s) {
+          var wasDown = serverWasDown;
+          serverWasDown = false;
+          setServerOk(true);
+          applyServerState(s);
+          afterStateApplied(wasDown);
+          ensurePlaybackTrack();
+        } else {
+          setServerOk(true);
+          pollState();
+        }
       } catch (e) {
         if (window.console && console.error) console.error('postMode applyServerState', e);
       }
@@ -1010,7 +1132,7 @@ function renderGenreCards() {
   allCard.dataset.search = 'все жанры все следовать цели эфира';
   allCard.innerHTML =
     '<div class="genre-name">🌐 Все жанры</div>' +
-    '<div class="genre-sub">следовать цели эфира</div>';
+    '<div class="genre-sub">жанр выбирает цель</div>';
   allCard.addEventListener('click', function () {
     postMode({ genre_id: null });
   });
@@ -1083,14 +1205,22 @@ function renderPlayerHead() {
   var t = activeTrackForDisplay();
 
   if (!t) {
+    var genList = visibleGeneratingTracks();
+    var hasPlayed = (state.history || []).some(function (h) { return h && h.status === 'played'; });
     els.trackGenreLine.textContent = '—';
-    els.trackTitle.textContent = state.generating ? 'Готовим первый трек…' : 'Загружаем эфир…';
-    els.trackSub.textContent = 'подключаемся к серверу радио';
+    els.trackTitle.textContent = genList.length
+      ? (hasPlayed ? 'Готовим следующий трек…' : 'Готовим первый трек…')
+      : 'Загружаем эфир…';
+    els.trackSub.textContent = genList.length
+      ? 'готового трека впереди нет, идёт генерация'
+      : 'подключаемся к серверу радио';
     els.statusChip.classList.add('hidden');
     els.coverArt.style.background = coverGradient('ace-radio-empty');
     els.coverIcon.textContent = '📡';
     els.trackCaption.textContent = '';
     els.trackLyrics.textContent = '';
+    lastShownTrackId = null;
+    clearIdlePlayerDeck();
     emitFavorites();
     return;
   }
@@ -1125,24 +1255,80 @@ function renderPlayerHead() {
   emitFavorites();
 }
 
-function renderNextLabel() {
-  if (state.replaying) {
-    els.nextLabel.textContent = 'Повтор — эфир продолжается сам по себе';
-    return;
+function canSkipCurrent() {
+  if (crossfade.active || crossfade.paused) return true;
+  if (state.replaying) return !!(state.nowPlaying && state.nowPlaying.audio_url);
+  var next = nextTrack();
+  return !!(next && next.audio_url);
+}
+
+function renderSkipButton() {
+  if (!els.skipBtn) return;
+  var can = canSkipCurrent();
+  els.skipBtn.disabled = !can;
+  els.skipBtn.setAttribute('aria-disabled', can ? 'false' : 'true');
+  els.skipBtn.title = can ? 'Перейти к следующему треку' : 'Следующий трек ещё не готов';
+}
+
+function nextStartEtaSec() {
+  if (state.replaying) return null;
+  if (crossfade.active || crossfade.paused) return 0;
+  var id = els.player.dataset.trackId;
+  if (!id) return null;
+  var dur = els.player.duration;
+  var cur = els.player.currentTime;
+  if (!isFinite(dur) || dur <= 0) {
+    var t = findTrackById(id) || state.nowPlaying;
+    dur = t && Number(t.duration_sec);
+    if (!isFinite(dur) || dur <= 0) return null;
   }
-  var next = nextTrack() || state.generating;
+  if (!isFinite(cur) || cur < 0) cur = 0;
+  var remaining = Math.max(0, dur - cur);
+  // Следующий трек реально вступает в момент старта кроссфейда — за
+  // crossfade_sec секунд до конца текущего (при 0 — ровно в конце).
+  var cf = getCrossfadeSec() || 0;
+  return Math.max(0, remaining - cf);
+}
+
+function buildNextLabelText() {
+  if (state.replaying) return 'Повтор из истории. Эфир идёт дальше.';
+  var next = nextTrack();
   if (next) {
-    els.nextLabel.textContent = 'Дальше: ' + (next.title || 'трек');
-  } else {
-    els.nextLabel.textContent = 'Дальше: —';
+    var txt = 'Дальше: ' + (next.title || 'трек');
+    var eta = nextStartEtaSec();
+    if (eta !== null) {
+      txt += eta <= 0.5 ? ' · сейчас' : ' · через ' + fmtTime(Math.ceil(eta));
+    }
+    return txt;
   }
+  var genNext = visibleGeneratingTracks()[0];
+  return genNext
+    ? 'Готовится: ' + (genNext.title || 'трек') + '…'
+    : 'Дальше: —';
+}
+
+function paintNextLabel() {
+  if (!els.nextLabel) return;
+  var txt = buildNextLabelText();
+  if (els.nextLabel.textContent !== txt) els.nextLabel.textContent = txt;
+}
+
+function renderNextLabel() {
+  renderSkipButton();
+  paintNextLabel();
 }
 
 function renderGenNotice() {
-  var show = !state.nowPlaying && !!state.generating;
+  var list = visibleGeneratingTracks();
+  var show = !state.nowPlaying && list.length > 0;
   if (show) {
-    var g = state.generating.genre_label || (genreById(state.generating.genre_id) || {}).label || state.generating.genre_id || '—';
-    els.genNotice.textContent = '⏳ Генерируем трек… (' + g + ')';
+    var labels = [];
+    list.forEach(function (g) {
+      var label = g.genre_label || (genreById(g.genre_id) || {}).label || g.genre_id || '—';
+      if (labels.indexOf(label) < 0) labels.push(label);
+    });
+    els.genNotice.textContent = '⏳ Генерируем ' + labels.join(' / ') +
+      (list.length > 1 ? ' — ' + list.length + ' в работе' : '');
     els.genNotice.classList.remove('hidden');
   } else {
     els.genNotice.classList.add('hidden');
@@ -1162,6 +1348,13 @@ function cacheCounts() {
   };
 }
 
+function visibleGeneratingTracks() {
+  if (Array.isArray(state.generatingTracks) && state.generatingTracks.length) {
+    return state.generatingTracks.filter(function (g) { return !!g; });
+  }
+  return state.generating ? [state.generating] : [];
+}
+
 function trackById(id) {
   if (!id) return null;
   if (state.nowPlaying && state.nowPlaying.id === id) return state.nowPlaying;
@@ -1170,6 +1363,10 @@ function trackById(id) {
     if (state.ready[i] && state.ready[i].id === id) return state.ready[i];
   }
   if (state.generating && state.generating.id === id) return state.generating;
+  var gens = visibleGeneratingTracks();
+  for (i = 0; i < gens.length; i++) {
+    if (gens[i] && gens[i].id === id) return gens[i];
+  }
   for (i = 0; i < state.history.length; i++) {
     if (state.history[i] && state.history[i].id === id) return state.history[i];
   }
@@ -1203,7 +1400,7 @@ function renderPoolBadges() {
     });
     return;
   }
-  var gen = state.generating;
+  var gen = visibleGeneratingTracks()[0] || state.generating;
   var fallbackName = state.backend ||
     (gen && (gen.pool_label || gen.backend || gen.pool_id)) ||
     (state.nowPlaying && (state.nowPlaying.pool_label || state.nowPlaying.backend || state.nowPlaying.pool_id)) ||
@@ -1257,41 +1454,74 @@ function renderCacheReadyList() {
 
 function renderCacheGenerating() {
   if (!els.cacheGenerating) return;
-  var g = state.generating;
-  if (!g) {
+  els.cacheGenerating.innerHTML = '';
+  var list = visibleGeneratingTracks();
+  if (!list.length) {
     els.cacheGenerating.classList.add('hidden');
     return;
   }
   els.cacheGenerating.classList.remove('hidden');
-  if (els.cacheGenTitle) els.cacheGenTitle.textContent = g.title || 'Генерация…';
-  var genre = genreById(g.genre_id);
-  var glabel = g.genre_label || (genre ? genre.label : g.genre_id || '—');
-  var parts = [glabel];
-  if (g.lang) parts.push(langLabel(g.lang));
-  if (g.pool_label) parts.push(g.pool_label);
-  else if (g.pool_id) parts.push(g.pool_id);
-  if (els.cacheGenMeta) els.cacheGenMeta.textContent = parts.join(' · ');
-  var p = (g.progress && typeof g.progress === 'object') ? g.progress : null;
-  var current = p && typeof p.current === 'number' ? p.current : null;
-  var total = p && typeof p.total === 'number' ? p.total : null;
-  var pct = (current !== null && total !== null && total > 0)
-    ? Math.max(0, Math.min(100, Math.round(current / total * 100)))
-    : null;
-  var progressParts = [];
-  if (p) {
-    var label = p.label || p.stage;
-    if (label !== undefined && label !== null && label !== '') progressParts.push(String(label));
-    if (current !== null && total !== null) progressParts.push(current + ' / ' + total);
-    else if (current !== null) progressParts.push(String(current));
-    if (pct !== null) progressParts.push(pct + '%');
+  list.forEach(function (g) {
+    var card = document.createElement('div');
+    card.className = 'cache-gen';
+    if (g.id) card.dataset.trackId = String(g.id);
+    var head = document.createElement('div');
+    head.className = 'cache-gen-head';
+    var dot = document.createElement('span');
+    dot.className = 'pulse-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    var title = document.createElement('span');
+    title.className = 'cache-gen-title';
+    title.textContent = g.title || 'Генерация…';
+    head.appendChild(dot);
+    head.appendChild(title);
+    var genre = genreById(g.genre_id);
+    var glabel = g.genre_label || (genre ? genre.label : g.genre_id || '—');
+    var parts = [glabel];
+    if (g.lang) parts.push(langLabel(g.lang));
+    if (g.pool_id) parts.push(poolLabelForId(g.pool_id));
+    else if (g.pool_label) parts.push(g.pool_label);
+    var meta = document.createElement('div');
+    meta.className = 'cache-gen-meta';
+    meta.textContent = parts.join(' · ');
+    var p = (g.progress && typeof g.progress === 'object') ? g.progress : null;
+    var current = p && typeof p.current === 'number' ? p.current : null;
+    var total = p && typeof p.total === 'number' ? p.total : null;
+    var pct = (current !== null && total !== null && total > 0)
+      ? Math.max(0, Math.min(100, Math.round(current / total * 100)))
+      : null;
+    var progressParts = [];
+    if (p) {
+      var label = p.label || p.stage;
+      if (label !== undefined && label !== null && label !== '') progressParts.push(String(label));
+      if (current !== null && total !== null) progressParts.push(current + ' / ' + total);
+      else if (current !== null) progressParts.push(String(current));
+      if (pct !== null) progressParts.push(pct + '%');
+    }
+    var bar = document.createElement('div');
+    bar.className = 'progress-track';
+    var fill = document.createElement('div');
+    fill.className = 'progress-fill' + (pct === null ? ' is-indeterminate' : '');
+    if (pct !== null) fill.style.width = pct + '%';
+    bar.appendChild(fill);
+    var prog = document.createElement('div');
+    prog.className = 'cache-gen-progress';
+    prog.textContent = progressParts.length ? progressParts.join(' · ') : 'Генерация…';
+    card.appendChild(head);
+    card.appendChild(meta);
+    card.appendChild(bar);
+    card.appendChild(prog);
+    els.cacheGenerating.appendChild(card);
+  });
+}
+
+function poolLabelForId(poolId) {
+  if (!poolId) return '';
+  var pools = Array.isArray(state.pools) ? state.pools : [];
+  for (var i = 0; i < pools.length; i++) {
+    if (pools[i] && String(pools[i].id) === String(poolId)) return pools[i].label || String(poolId);
   }
-  if (els.cacheGenBar) {
-    els.cacheGenBar.classList.toggle('is-indeterminate', pct === null);
-    els.cacheGenBar.style.width = pct === null ? '' : pct + '%';
-  }
-  if (els.cacheGenProgress) {
-    els.cacheGenProgress.textContent = progressParts.length ? progressParts.join(' · ') : 'Генерация…';
-  }
+  return String(poolId);
 }
 
 function renderRecentChips() {
@@ -1334,7 +1564,144 @@ function renderCachePanel() {
   renderTracksBadge();
   renderCacheReadyList();
   renderCacheGenerating();
+  renderPinnedGenreState();
   renderRecentChips();
+}
+
+function upcomingReadyTracks() {
+  if (!state.ready.length) return [];
+  if (state.nowPlaying && state.ready[0] &&
+      String(state.ready[0].id) === String(state.nowPlaying.id)) {
+    return state.ready.slice(1);
+  }
+  return state.ready.slice();
+}
+
+function goalLabelById(id) {
+  var goals = (state.presets && state.presets.goals) || [];
+  for (var i = 0; i < goals.length; i++) {
+    if (goals[i] && goals[i].id === id) return goals[i].label || id;
+  }
+  return id || '—';
+}
+
+function genreLabelById(id) {
+  if (!id) return '—';
+  var g = genreById(id);
+  return (g && g.label) || id;
+}
+
+function currentRemainingSec() {
+  if (state.replaying) return null;
+  var t = state.nowPlaying;
+  var dur = t && Number(t.duration_sec);
+  if (!(dur > 0)) {
+    var d = els.player.duration;
+    if (!isFinite(d) || d <= 0) return null;
+    return Math.max(0, d - (isFinite(els.player.currentTime) ? els.player.currentTime : 0));
+  }
+  var pos = 0;
+  if (els.player.getAttribute('src') &&
+      String(els.player.dataset.trackId) === String(t.id) &&
+      isFinite(els.player.currentTime)) {
+    pos = els.player.currentTime;
+  }
+  return Math.max(0, dur - pos);
+}
+
+function renderPinnedGenreState() {
+  var pinned = state.mode && state.mode.genre_id;
+  if (pinned && !genreById(pinned)) pinned = null;
+  var pinnedLabel = pinned ? genreLabelById(pinned) : null;
+  var upcoming = upcomingReadyTracks();
+  var gens = visibleGeneratingTracks();
+  var aheadTracks = upcoming.concat(gens);
+  var existingPinned = pinned ? aheadTracks.filter(function (t) {
+    return t && t.genre_id === pinned;
+  }).length : 0;
+
+  if (els.pinnedGenreNote) {
+    if (pinned) {
+      els.pinnedGenreNote.classList.remove('is-muted');
+      var note = '🎯 Жанр закреплён: «' + pinnedLabel +
+        '». Новые треки будут только этого жанра.';
+      if (existingPinned > 0) {
+        note += ' В очереди или генерации уже: ' + existingPinned + '.';
+      }
+      els.pinnedGenreNote.textContent = note;
+    } else {
+      els.pinnedGenreNote.classList.add('is-muted');
+      els.pinnedGenreNote.textContent = '🌐 Все жанры: новые треки выбираются из пула цели «' +
+        goalLabelById(state.mode && state.mode.goal) + '».';
+    }
+  }
+
+  if (!els.cachePlanned) return;
+  if (!pinned || existingPinned > 0) {
+    els.cachePlanned.classList.add('hidden');
+    return;
+  }
+
+  var c = state.cache || {};
+  var target = typeof c.buffer_target === 'number' ? c.buffer_target
+    : ((state.mode && Number(state.mode.buffer)) || 2);
+  var starting = typeof c.starting_count === 'number' ? c.starting_count : 0;
+  var ahead = upcoming.length;
+  var inFlight = ahead + gens.length + starting;
+  var freeSlots = Math.max(0, target - inFlight);
+  var notes = [];
+
+  if (freeSlots > 0) {
+    notes.push('Слот свободен (' + inFlight + '/' + target +
+      '). Генерация запускается сейчас; трек попадёт в очередь после готовности.');
+  } else if (ahead > 0) {
+    var rem = currentRemainingSec();
+    var when = 'Очередь заполнена (' + inFlight + '/' + target +
+      '). Слот освободится после текущего трека';
+    if (state.replaying) {
+      when += ' — после выхода из повтора в эфир';
+    } else if (state.nowPlaying) {
+      when += ' «' + (state.nowPlaying.title || 'трек') + '»';
+      if (rem !== null) when += ' — осталось около ' + fmtTime(rem);
+    }
+    when += '; или сразу по кнопке «Следующий».';
+    notes.push(when);
+  } else if (gens.length > 0) {
+    notes.push('Очередь заполнена (' + inFlight + '/' + target +
+      '). Слот освободится после завершения текущей генерации.');
+  } else {
+    notes.push('Очередь заполнена (' + inFlight + '/' + target +
+      '). Слот освободится после завершения текущих задач.');
+  }
+
+  var ordered = aheadTracks.slice().sort(function (a, b) {
+    var pa = Number(a && a.pick_seq), pb = Number(b && b.pick_seq);
+    if (!isFinite(pa)) pa = 1e9;
+    if (!isFinite(pb)) pb = 1e9;
+    return pa - pb;
+  });
+  var names = ordered.map(function (t) {
+    var gl = genreLabelById(t && t.genre_id);
+    return '«' + ((t && t.title) || 'трек') + '» (' + gl + ')';
+  });
+  if (names.length) {
+    if (names.length > 3) {
+      notes.push('Новый трек встанет после: ' + names.slice(0, 3).join(', ') +
+        ' и ещё ' + (names.length - 3) + '.');
+    } else {
+      notes.push('Новый трек встанет после: ' + names.join(', ') + '.');
+    }
+  } else {
+    notes.push('Очередь пуста — новый трек будет первым.');
+  }
+
+  if (els.cachePlannedTitle) {
+    els.cachePlannedTitle.textContent = 'Новый трек: «' + pinnedLabel + '»';
+  }
+  if (els.cachePlannedNote) {
+    els.cachePlannedNote.textContent = notes.join(' ');
+  }
+  els.cachePlanned.classList.remove('hidden');
 }
 
 /* ============================ Плеер: аудио ============================ */
@@ -1354,24 +1721,319 @@ function loadTrackIntoPlayer(track, autoplay) {
     var isTo = cfTo && String(track.id) === String(cfTo.id);
     if (!isFrom && !isTo) cancelCrossfade(true);
   }
+  // Обычная смена трека вне кроссфейда должна стартовать с curGain=1/nextGain=0:
+  // страхует от остатков автоматизации прошлой склейки (Firefox).
+  if (!crossfade.active && !crossfade.paused) resetDeckGains();
+  if (autoplay) {
+    // Автоматический переход/восстановление — это намерение играть:
+    // чекпоинт после смены трека обязан сохраниться с playing:true,
+    // иначе reload не продолжит трек сам.
+    state.playIntent = true;
+    pausedByUser = false;
+  }
   if (els.player.dataset.trackId === String(track.id) && els.player.getAttribute('src')) {
-    if (autoplay && els.player.paused) safePlay();
+    if (autoplay && els.player.paused) {
+      if (pendingResume) {
+        pendingAutoplay = true;
+        applyPendingResume();
+      } else {
+        safePlay();
+      }
+    }
     return true;
   }
+  pendingResume = loadSavedPlaybackPosition(track.id);
+  pendingAutoplay = !!(autoplay && pendingResume);
   suppressPauseBriefly();
   els.player.dataset.trackId = String(track.id);
   els.player.src = track.audio_url;
   els.player.load();
-  if (autoplay) safePlay();
+  if (autoplay && !pendingResume) safePlay();
+  else if (autoplay && pendingResume) {
+    // Страховка: если loadedmetadata не придёт, не оставляем трек на паузе.
+    setTimeout(function () {
+      if (pendingResume && pendingAutoplay &&
+          String(els.player.dataset.trackId) === String(track.id)) {
+        pendingResume = null;
+        pendingAutoplay = false;
+        safePlay();
+      }
+    }, 1500);
+  }
   return true;
+}
+
+function resumePlaybackEnabled() { return state.resumePlayback !== false; }
+
+function loadResumePlaybackSetting() {
+  var enabled = true;
+  try {
+    var raw = localStorage.getItem(RESUME_SETTING_KEY);
+    if (raw === '0' || raw === 'false') enabled = false;
+    else if (raw === '1' || raw === 'true') enabled = true;
+  } catch (e) { /* noop */ }
+  state.resumePlayback = enabled;
+  if (els.setResumePlayback) els.setResumePlayback.checked = enabled;
+  return enabled;
+}
+
+function saveResumePlaybackSetting() {
+  try {
+    localStorage.setItem(RESUME_SETTING_KEY, state.resumePlayback ? '1' : '0');
+  } catch (e) { /* noop */ }
+}
+
+function readPlaybackCheckpoint() {
+  try {
+    var raw = localStorage.getItem(PLAYBACK_POS_KEY);
+    if (!raw) return null;
+    var obj = JSON.parse(raw);
+    if (!obj || obj.id === undefined || obj.id === null) return null;
+    var t = Number(obj.time);
+    if (!isFinite(t) || t < 0) return null;
+    return {
+      id: String(obj.id),
+      time: t,
+      playing: obj.playing === true,
+      replaying: obj.replaying === true,
+      at: Number(obj.at) || 0
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function writePlaybackCheckpoint(cp) {
+  if (!cp || cp.id === undefined || cp.id === null) return;
+  try {
+    localStorage.setItem(PLAYBACK_POS_KEY, JSON.stringify({
+      id: String(cp.id),
+      time: Number(cp.time) || 0,
+      playing: cp.playing === true,
+      replaying: cp.replaying === true,
+      at: Date.now()
+    }));
+  } catch (e) { /* noop */ }
+}
+
+function loadSavedPlaybackPosition(id) {
+  if (!resumePlaybackEnabled()) return null;
+  var cp = readPlaybackCheckpoint();
+  if (!cp || cp.id !== String(id)) return null;
+  // Чекпоинт повтора из истории не применяем к обычной live-загрузке.
+  if (cp.replaying && !(state.replaying && state.replayTrack &&
+      String(state.replayTrack.id) === cp.id)) {
+    return null;
+  }
+  if (cp.time <= 0.5) return null;
+  return { id: cp.id, time: cp.time, playing: cp.playing, replaying: cp.replaying };
+}
+
+function clearSavedPlaybackPosition(id) {
+  try {
+    var raw = localStorage.getItem(PLAYBACK_POS_KEY);
+    if (!raw) return;
+    var obj = JSON.parse(raw);
+    if (!id || !obj || String(obj.id) === String(id)) {
+      localStorage.removeItem(PLAYBACK_POS_KEY);
+    }
+  } catch (e) { /* localStorage может быть недоступен — не падаем */ }
+}
+
+function savePlaybackPosition(force) {
+  if (!resumePlaybackEnabled()) return;
+  var id = els.player.dataset.trackId;
+  if (!id || !els.player.getAttribute('src') || els.player.ended) return;
+  if (pendingResume && String(pendingResume.id) === String(id)) return;
+  var cur = els.player.currentTime;
+  if (!isFinite(cur) || cur < 0) return;
+  var now = Date.now();
+  if (!force && now - lastPosSaveAt < 1000) return;
+  lastPosSaveAt = now;
+  var replaying = !!(state.replaying && state.replayTrack &&
+    String(state.replayTrack.id) === String(id));
+  // playIntent + !pausedByUser: если автозапуск заблокирован браузером,
+  // намерение «продолжить» сохраняется для следующей попытки/перезагрузки.
+  var playing = !!state.playIntent && !pausedByUser && !els.player.ended;
+  writePlaybackCheckpoint({
+    id: id,
+    time: cur,
+    playing: playing,
+    replaying: replaying
+  });
+}
+
+function applyPendingResume() {
+  if (!pendingResume) return false;
+  var id = els.player.dataset.trackId;
+  if (!id || String(id) !== String(pendingResume.id)) return false;
+  var dur = els.player.duration;
+  if (!isFinite(dur) || dur <= 0) return false;
+  var want = Number(pendingResume.time);
+  if (!isFinite(want) || want <= 0) {
+    pendingResume = null;
+    if (pendingAutoplay) { pendingAutoplay = false; safePlay(); }
+    return false;
+  }
+  var target = Math.max(0, Math.min(want, Math.max(0, dur - 0.25)));
+  try {
+    els.player.currentTime = target;
+  } catch (e) {
+    return false;
+  }
+  pendingResume = null;
+  updateTimes();
+  drawWaveFrame();
+  if (pendingAutoplay) {
+    pendingAutoplay = false;
+    safePlay();
+  }
+  savePlaybackPosition(true);
+  return true;
+}
+
+function clearIdlePlayerDeck() {
+  if (state.nowPlaying || state.replaying) return;
+  if (crossfade.active || crossfade.paused) return;
+  var hasSrc = !!els.player.getAttribute('src');
+  if (hasSrc && !els.player.ended && !els.player.paused) return;
+  pendingResume = null;
+  pendingAutoplay = false;
+  if (hasSrc) {
+    suppressPauseBriefly();
+    try {
+      els.player.removeAttribute('src');
+      els.player.load();
+    } catch (e) { /* noop */ }
+    els.player.dataset.trackId = '';
+  }
+  fakeBars = [];
+  if (waveCtx && canvasW && canvasH) {
+    try { waveCtx.clearRect(0, 0, canvasW, canvasH); } catch (e) { /* noop */ }
+  }
+  if (els.curTime) els.curTime.textContent = '0:00';
+  if (els.totTime) els.totTime.textContent = '0:00';
+  setPlayIconFromAudio();
+}
+
+function primeManualSkipFadeGain() {
+  if (!manualSkipFadePending || Date.now() > manualSkipFadeDeadline) return;
+  if (audioGraph.ready && audioGraph.ctx && audioGraph.curGain) {
+    var now = audioGraph.ctx.currentTime;
+    try {
+      audioGraph.curGain.gain.cancelScheduledValues(0);
+      audioGraph.curGain.gain.setValueAtTime(0, now);
+      audioGraph.curGain.gain.value = 0;
+      if (audioGraph.nextGain) {
+        audioGraph.nextGain.gain.cancelScheduledValues(0);
+        audioGraph.nextGain.gain.setValueAtTime(0, now);
+        audioGraph.nextGain.gain.value = 0;
+      }
+    } catch (e) { /* noop */ }
+  } else {
+    try { els.player.volume = 0; } catch (e) { /* noop */ }
+  }
+}
+
+function applyManualSkipFadeOnPlay() {
+  if (!manualSkipFadePending) return;
+  if (Date.now() > manualSkipFadeDeadline) { manualSkipFadePending = false; return; }
+  manualSkipFadePending = false;
+  if (audioGraph.ready && audioGraph.ctx && audioGraph.curGain) {
+    var now = audioGraph.ctx.currentTime;
+    try {
+      var cg = audioGraph.curGain.gain;
+      cg.cancelScheduledValues(0);
+      cg.setValueAtTime(0, now);
+      cg.linearRampToValueAtTime(1, now + MANUAL_SKIP_FADE_SEC);
+      if (audioGraph.nextGain) {
+        var ng = audioGraph.nextGain.gain;
+        ng.cancelScheduledValues(0);
+        ng.setValueAtTime(0, now);
+        ng.value = 0;
+      }
+    } catch (e) { /* noop */ }
+  } else {
+    var target = volFromSlider();
+    var t0 = performance.now();
+    if (manualFadeElemTimer) { clearInterval(manualFadeElemTimer); manualFadeElemTimer = null; }
+    try { els.player.volume = 0; } catch (e) { /* noop */ }
+    manualFadeElemTimer = setInterval(function () {
+      var p = Math.min(1, (performance.now() - t0) / (MANUAL_SKIP_FADE_SEC * 1000));
+      try { els.player.volume = target * p; } catch (e) { /* noop */ }
+      if (p >= 1) {
+        clearInterval(manualFadeElemTimer);
+        manualFadeElemTimer = null;
+        try { els.player.volume = target; } catch (e) { /* noop */ }
+      }
+    }, 50);
+  }
 }
 
 function safePlay() {
   ensureAudioGraph();
-  var p = els.player.play();
-  if (p && typeof p.catch === 'function') {
-    p.catch(function () { setPlayIconFromAudio(); });
+  primeManualSkipFadeGain();
+  if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
+    try { audioGraph.ctx.resume().catch(function () {}); } catch (e) { /* noop */ }
   }
+  var p;
+  try {
+    p = els.player.play();
+  } catch (e) {
+    armAutoplayUnlock();
+    setPlayIconFromAudio();
+    return;
+  }
+  if (p && typeof p.then === 'function') {
+    p.then(function () {
+      disarmAutoplayUnlock();
+      setPlayIconFromAudio();
+    }, function (err) {
+      if (err && err.name === 'NotAllowedError') armAutoplayUnlock();
+      setPlayIconFromAudio();
+    });
+  }
+}
+
+function armAutoplayUnlock() {
+  if (autoplayUnlockArmed || !resumePlaybackEnabled() || pausedByUser) return;
+  autoplayUnlockArmed = true;
+  function disarm() {
+    if (pendingUnlockHandlers) {
+      document.removeEventListener('pointerdown', pendingUnlockHandlers.pointer, true);
+      document.removeEventListener('keydown', pendingUnlockHandlers.key, true);
+      pendingUnlockHandlers = null;
+    }
+    autoplayUnlockArmed = false;
+  }
+  function onPointer(ev) {
+    var t = ev.target;
+    if (t && t.closest && t.closest('button, a, input, select, textarea, label, summary')) {
+      return; // у кнопок свои обработчики (в т.ч. Play)
+    }
+    if (!state.playIntent || pausedByUser) { disarm(); return; }
+    disarm();
+    safePlay();
+  }
+  function onKey(ev) {
+    if (ev.key === 'Tab' || ev.key === 'Shift' || ev.key === 'Control' ||
+        ev.key === 'Alt' || ev.key === 'Meta') return;
+    if (!state.playIntent || pausedByUser) { disarm(); return; }
+    disarm();
+    safePlay();
+  }
+  pendingUnlockHandlers = { pointer: onPointer, key: onKey };
+  document.addEventListener('pointerdown', onPointer, true);
+  document.addEventListener('keydown', onKey, true);
+}
+
+function disarmAutoplayUnlock() {
+  if (pendingUnlockHandlers) {
+    document.removeEventListener('pointerdown', pendingUnlockHandlers.pointer, true);
+    document.removeEventListener('keydown', pendingUnlockHandlers.key, true);
+    pendingUnlockHandlers = null;
+  }
+  autoplayUnlockArmed = false;
 }
 
 function ensurePlaybackTrack() {
@@ -1394,33 +2056,53 @@ function ensurePlaybackTrack() {
 var pausedByUser = false;
 function userPausedFlag() { return pausedByUser; }
 
-function startReplay(track) {
+function startReplay(track, resumeTime) {
   if (!track || !track.audio_url) return;
   if (crossfade.active || crossfade.paused) cancelCrossfade(true);
   ensureAudioGraph();
   if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
     audioGraph.ctx.resume().catch(function () {});
   }
+  var wantPos = Number(resumeTime);
+  if (!isFinite(wantPos) || wantPos < 0) wantPos = 0;
   state.replaying = true;
   state.replayTrack = track;
   state.playIntent = true;
   pausedByUser = false;
+  pendingResume = null;
+  pendingAutoplay = false;
   suppressPauseBriefly();
   // dataset = реальный id трека: иначе ended-guard и playBtn не узнают деку.
   if (els.player.dataset.trackId === String(track.id) && els.player.getAttribute('src')) {
-    try { els.player.currentTime = 0; } catch (e) { /* noop */ }
+    try { els.player.currentTime = wantPos; } catch (e) { /* noop */ }
   } else {
     els.player.dataset.trackId = String(track.id);
     // Важно: не затираем played для эфирного трека — просто играем файл снова.
     els.player.src = track.audio_url;
     els.player.load();
+    if (wantPos > 0.5) {
+      pendingResume = { id: String(track.id), time: wantPos };
+      pendingAutoplay = true;
+    }
   }
   renderPlayerHead();
   renderNextLabel();
   lastHistoryKey = '';
   renderHistory();
   // play() синхронно внутри клика (user gesture) — иначе браузер может заблокировать.
-  safePlay();
+  if (pendingResume) {
+    setTimeout(function () {
+      if (pendingResume && pendingAutoplay &&
+          String(els.player.dataset.trackId) === String(track.id)) {
+        pendingResume = null;
+        pendingAutoplay = false;
+        safePlay();
+      }
+    }, 1500);
+  } else {
+    safePlay();
+    savePlaybackPosition(true);
+  }
 }
 
 function stopReplayToLive() {
@@ -1458,6 +2140,8 @@ function markPlayedAndAdvance(finishedTrack) {
   setTimeout(function () { state.advancing = false; }, 4000);
   var id = finishedTrack ? finishedTrack.id : null;
   var wasReplay = state.replaying;
+  if (id != null) clearSavedPlaybackPosition(id);
+  wantResumeAfterReconnect = null;
 
   if (!wasReplay && id != null && !state.playedSent[String(id)]) {
     state.playedSent[String(id)] = true;
@@ -1500,6 +2184,7 @@ function playNextReady(finishedId) {
     lastShownTrackId = null;
     loadTrackIntoPlayer(t, true);
     renderPlayerHead();
+    renderNextLabel();
     return true;
   }
   return false;
@@ -1574,14 +2259,17 @@ function maybeStartCrossfade() {
   crossfade.useGraph = useGraph;
   try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
   if (useGraph) {
-    try { els.nextPlayer.volume = 1; } catch (e) { /* noop */ }
+    try {
+      els.player.volume = 1;
+      els.nextPlayer.volume = 1;
+    } catch (e) { /* noop */ }
     var ctx = audioGraph.ctx;
     if (ctx.state === 'suspended') ctx.resume().catch(function () {});
     var t0 = ctx.currentTime + 0.03;
     crossfade.startCtx = t0;
     try {
-      audioGraph.curGain.gain.cancelScheduledValues(t0);
-      audioGraph.nextGain.gain.cancelScheduledValues(t0);
+      audioGraph.curGain.gain.cancelScheduledValues(0);
+      audioGraph.nextGain.gain.cancelScheduledValues(0);
       audioGraph.curGain.gain.setValueAtTime(1, t0);
       audioGraph.nextGain.gain.setValueAtTime(0, t0);
       equalPowerRamps(audioGraph.curGain, audioGraph.nextGain, t0, cf, 0);
@@ -1593,7 +2281,9 @@ function maybeStartCrossfade() {
   }
   var pr = els.nextPlayer.play();
   if (pr && pr.catch) pr.catch(function () { /* noop */ });
-  scheduleCrossfadeFinish(token, Math.max(200, cf * 1000));
+  // +100 мс: таймер завершения не должен срабатывать раньше последнего
+  // setValueAtTime кривой; при раннем ended сработает onDeckEnded.
+  scheduleCrossfadeFinish(token, Math.max(200, cf * 1000 + 100));
 }
 function finishCrossfade(token) {
   if (token !== undefined && crossfade.token !== token) return;
@@ -1623,6 +2313,8 @@ function finishCrossfade(token) {
   resetDeckGains();
   els.player.dataset.trackId = String(to.id);
   els.player.src = to.audio_url;
+  pendingResume = null;
+  pendingAutoplay = false;
   state.nowPlaying = to;
   lastShownTrackId = null;
   state.playIntent = true;
@@ -1649,6 +2341,10 @@ function finishCrossfade(token) {
         els.player.currentTime = Math.max(0, target);
       } catch (e) { /* noop */ }
     }
+    // Повторный гарантированный сброс уже после остановки обеих дек и загрузки
+    // нового src: снимает любые оставшиеся события кривой кроссфейда.
+    resetDeckGains();
+    savePlaybackPosition(true);
     safePlay();
   }
   els.player.addEventListener('loadedmetadata', onIncomingMeta);
@@ -1673,8 +2369,8 @@ function freezeCrossfade() {
     var p = crossfade.durSec > 0 ? Math.max(0, Math.min(1, (now - crossfade.startCtx) / crossfade.durSec)) : 0;
     crossfade.progress = p;
     try {
-      audioGraph.curGain.gain.cancelScheduledValues(now);
-      audioGraph.nextGain.gain.cancelScheduledValues(now);
+      audioGraph.curGain.gain.cancelScheduledValues(0);
+      audioGraph.nextGain.gain.cancelScheduledValues(0);
       audioGraph.curGain.gain.setTargetAtTime(Math.cos(p * Math.PI / 2), now, 0.02);
       audioGraph.nextGain.gain.setTargetAtTime(Math.sin(p * Math.PI / 2), now, 0.02);
     } catch (e) { /* noop */ }
@@ -1693,13 +2389,20 @@ function resumeCrossfade() {
   if (crossfade.useGraph && audioGraph.ready && audioGraph.ctx && audioGraph.curGain && audioGraph.nextGain) {
     var t0 = audioGraph.ctx.currentTime + 0.03;
     crossfade.startCtx = t0 - p * cf;
-    try { equalPowerRamps(audioGraph.curGain, audioGraph.nextGain, t0, cf, p); } catch (e) { /* noop */ }
+    try {
+      audioGraph.curGain.gain.cancelScheduledValues(0);
+      audioGraph.nextGain.gain.cancelScheduledValues(0);
+      equalPowerRamps(audioGraph.curGain, audioGraph.nextGain, t0, cf, p);
+    } catch (e) { /* noop */ }
   }
   scheduleCrossfadeFinish(token, Math.max(200, (1 - p) * cf * 1000));
 }
 function onDeckTimeupdate(deck) {
   updateTimes();
-  if (deck === els.player) maybeStartCrossfade();
+  if (deck === els.player) {
+    maybeStartCrossfade();
+    savePlaybackPosition(false);
+  }
 }
 function onDeckEnded(deck) {
   setPlayIconFromAudio();
@@ -1726,6 +2429,13 @@ function onDeckPause(deck) {
   setPlayIconFromAudio();
   if (deck !== els.player) return;
   if (Date.now() < suppressPauseUntil) return;
+  // Firefox (в отличие от Chrome) шлёт pause перед ended на естественном конце
+  // трека. Это НЕ пауза пользователя и не повод замораживать кроссфейд: иначе
+  // active=false, paused=true, gains застывают на хвосте кривой (curGain≈0.09),
+  // а следующий основной трек играет почти в тишину.
+  if (deck.ended) return;
+  var d = deck.duration;
+  if (isFinite(d) && d > 0 && deck.currentTime >= d - 0.15) return;
   if (crossfade.active || crossfade.paused) {
     pausedByUser = true;
     state.playIntent = false;
@@ -1738,11 +2448,16 @@ function onDeckPause(deck) {
 }
 
 function skipCurrent() {
+  if (!canSkipCurrent()) return;
+  wantResumeAfterReconnect = null;
   // Skip всегда мгновенный: отменяем фейд, гасим nextPlayer, восстанавливаем гейны.
   if (crossfade.active || crossfade.paused) cancelCrossfade(true);
   if (state.advancing) return;
+  manualSkipFadePending = true;
+  manualSkipFadeDeadline = Date.now() + 15000;
   var t = state.replaying ? state.replayTrack : state.nowPlaying;
   if (state.replaying) {
+    clearSavedPlaybackPosition(t ? t.id : null);
     els.player.pause();
     stopReplayToLive();
     if (state.playIntent) safePlay();
@@ -1792,6 +2507,10 @@ function drawFakeWave(track) {
 function drawWaveFrame() {
   if (!waveCtx) return;
   if (!canvasW) sizeCanvas();
+  if (!fakeBars.length && !els.player.getAttribute('src')) {
+    if (canvasW && canvasH) waveCtx.clearRect(0, 0, canvasW, canvasH);
+    return;
+  }
   var w = canvasW;
   var h = canvasH;
   waveCtx.clearRect(0, 0, w, h);
@@ -1941,24 +2660,25 @@ function ensureAudioGraph() {
     // Кроссфейд: curGain на основной деке, nextGain — на втором плеере.
     var curGain = ctx.createGain();
     curGain.gain.value = 1;
-    var node = source;
-    filters.forEach(function (f) {
-      node.connect(f);
-      node = f;
-    });
-    node.connect(curGain);
-    curGain.connect(analyser);
+    source.connect(curGain);
     var nextGain = ctx.createGain();
     nextGain.gain.value = 0;
     var nextSource = null;
     try {
       nextSource = ctx.createMediaElementSource(els.nextPlayer);
       nextSource.connect(nextGain);
-      nextGain.connect(analyser);
     } catch (e) {
       nextSource = null;
       nextGain = null;
     }
+    var eqIn = filters.length ? filters[0] : analyser;
+    if (filters.length) {
+      filters.forEach(function (f, i) {
+        f.connect(i + 1 < filters.length ? filters[i + 1] : analyser);
+      });
+    }
+    curGain.connect(eqIn);
+    if (nextGain) nextGain.connect(eqIn);
     analyser.connect(master);
     master.connect(ctx.destination);
 
@@ -1971,6 +2691,7 @@ function ensureAudioGraph() {
     audioGraph.nextSource = nextSource;
     audioGraph.ready = true;
 
+    applyVolume();
     applyEqGains();
     if (ctx.state === 'suspended') ctx.resume().catch(function () {});
   } catch (e) {
@@ -2182,10 +2903,14 @@ function renderHistory() {
 
     var bm = row.querySelector('.bookmark-btn');
     bm.classList.toggle('is-fav', isFav(t));
+    bm.setAttribute('aria-pressed', isFav(t) ? 'true' : 'false');
+    bm.title = isFav(t) ? 'Убрать из избранного' : 'Сохранить в избранное';
     bm.addEventListener('click', function (ev) {
       ev.stopPropagation();
       toggleFavorite(t);
       bm.classList.toggle('is-fav', isFav(t));
+      bm.setAttribute('aria-pressed', isFav(t) ? 'true' : 'false');
+      bm.title = isFav(t) ? 'Убрать из избранного' : 'Сохранить в избранное';
     });
 
     els.historyList.appendChild(row);
@@ -2196,7 +2921,12 @@ function syncHistoryBookmarks() {
   Array.prototype.forEach.call(els.historyList.children, function (row) {
     var id = row.dataset.trackId;
     var bm = row.querySelector('.bookmark-btn');
-    if (bm) bm.classList.toggle('is-fav', !!state.favorites[id]);
+    if (bm) {
+      var saved = !!state.favorites[id];
+      bm.classList.toggle('is-fav', saved);
+      bm.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      bm.title = saved ? 'Убрать из избранного' : 'Сохранить в избранное';
+    }
   });
 }
 
@@ -2228,6 +2958,9 @@ els.playBtn.addEventListener('click', function () {
     els.player.pause();
     pausedByUser = true;
     state.playIntent = false;
+    wantResumeAfterReconnect = null;
+    disarmAutoplayUnlock();
+    savePlaybackPosition(true);
     setPlayIconFromAudio();
     return;
   }
@@ -2286,10 +3019,13 @@ function applyVolume() {
   var v = parseFloat(els.vol.value);
   if (isNaN(v)) v = 0.8;
   v = Math.max(0, Math.min(1, v));
-  els.player.volume = v;
-  // Fallback без WebAudio: next-дека должна звучать с той же громкостью.
-  try { els.nextPlayer.volume = v; } catch (e) { /* noop */ }
-  if (audioGraph.master && audioGraph.ctx) {
+  var routed = !!(audioGraph.ready && audioGraph.ctx && audioGraph.master);
+  // На WebAudio-пути громкость задаёт только master.gain; volume элементов
+  // держим = 1. Firefox применяет volume до MediaElementSource, из-за чего
+  // nextPlayer.volume=1 в кроссфейде звучал громче, а после свапа — тише.
+  try { els.player.volume = routed ? 1 : v; } catch (e) { /* noop */ }
+  try { els.nextPlayer.volume = routed ? 1 : v; } catch (e) { /* noop */ }
+  if (routed) {
     try {
       audioGraph.master.gain.setTargetAtTime(v, audioGraph.ctx.currentTime, 0.02);
     } catch (e) {
@@ -2364,6 +3100,20 @@ if (els.setTurbo) {
   });
 }
 
+if (els.setResumePlayback) {
+  els.setResumePlayback.addEventListener('change', function () {
+    state.resumePlayback = !!els.setResumePlayback.checked;
+    saveResumePlaybackSetting();
+    if (!state.resumePlayback) {
+      clearSavedPlaybackPosition(null);
+      wantResumeAfterReconnect = null;
+      disarmAutoplayUnlock();
+    } else if (state.playIntent && els.player.getAttribute('src') && !els.player.ended) {
+      savePlaybackPosition(true);
+    }
+  });
+}
+
 function onDiversityChange() {
   state.diversityDirty = true;
   updateDiversityUiState();
@@ -2409,18 +3159,24 @@ if (els.genreSearch) {
 /* ============================ События аудио ============================ */
 
 els.player.addEventListener('play', function () {
+  applyPendingResume();
+  applyManualSkipFadeOnPlay();
   setPlayIconFromAudio();
+  savePlaybackPosition(true);
   if (audioGraph.ctx && audioGraph.ctx.state === 'suspended') {
     audioGraph.ctx.resume().catch(function () {});
   }
 });
 [els.player, els.nextPlayer].forEach(function (deck) {
-  deck.addEventListener('pause', function () { onDeckPause(deck); });
+  deck.addEventListener('pause', function () {
+    onDeckPause(deck);
+    if (deck === els.player) savePlaybackPosition(true);
+  });
   deck.addEventListener('ended', function () { onDeckEnded(deck); });
   deck.addEventListener('timeupdate', function () { onDeckTimeupdate(deck); });
 });
 els.player.addEventListener('loadedmetadata', function () {
-  updateTimes();
+  if (!applyPendingResume()) updateTimes();
   setPlayIconFromAudio();
 });
 els.player.addEventListener('error', function () {
@@ -2428,10 +3184,17 @@ els.player.addEventListener('error', function () {
   setPlayIconFromAudio();
 });
 
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden') savePlaybackPosition(true);
+});
+window.addEventListener('pagehide', function () { savePlaybackPosition(true); });
+window.addEventListener('beforeunload', function () { savePlaybackPosition(true); });
+
 /* ============================ Инициализация ============================ */
 
 function init() {
   loadEqState();
+  loadResumePlaybackSetting();
   renderGoalPills();
   renderLangPills();
   renderGenreCards();
@@ -2455,6 +3218,7 @@ function init() {
 
   refreshPresetsFromServer();
   startPolling();
+  setInterval(paintNextLabel, 1000);
 }
 
 if (document.readyState === 'loading') {

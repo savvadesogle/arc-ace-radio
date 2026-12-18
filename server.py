@@ -3,7 +3,7 @@
 
 Stdlib only. Serves the static front (index.html / app.js / styles.css /
 presets.js), exposes the frozen radio contract (/api/presets,
-/api/radio/state, /api/radio/mode, /api/radio/played, /audio/<id>.wav),
+/api/radio/state, /api/radio/mode, /api/radio/played, /audio/<id>.<ext>),
 proxies /api/ace/* to the local AceMusic backend, and runs a background
 producer thread that pre-generates tracks on the GPU (AceMusic on
 127.0.0.1:23765) keeping `buffer` finished WAVs ready.
@@ -116,6 +116,225 @@ ACE_PROXY_SESSION_RE = re.compile(
     r"(?:/(?:events|song|pcm|audio|cover|metrics))?\Z")
 PORT_ENV = int(os.environ.get("RADIO_PORT", "23800"))
 
+# ------------------------------------------------------------ track audio ----
+# Finished tracks live in the tracks dir as Ogg Opus (256 kbps by default):
+# perceptual-quality transparent, ~10x smaller than the 24-bit/48 kHz WAV the
+# generator writes (a 9-minute track is ~11 MB instead of ~150 MB). The worker
+# still produces music.wav inside its session dir; the server transcodes it
+# with ffmpeg while publishing. No ffmpeg => the WAV is kept as-is.
+# Env: TRACK_AUDIO_FORMAT=opus|wav, TRACK_OPUS_BITRATE=<kbps 32..510>,
+#      TRACK_FFMPEG / TRACK_FFPROBE (explicit tool paths).
+AUDIO_EXT_WAV = ".wav"
+AUDIO_EXT_OPUS = ".opus"
+AUDIO_EXTS = (AUDIO_EXT_WAV, AUDIO_EXT_OPUS)
+AUDIO_MIME = {AUDIO_EXT_WAV: "audio/wav", AUDIO_EXT_OPUS: "audio/ogg"}
+
+
+def _env_int(name, default, lo, hi):
+    try:
+        value = int(str(os.environ.get(name, "")).strip())
+    except Exception:
+        value = default
+    return max(lo, min(hi, value))
+
+
+TRACK_AUDIO_FORMAT = (os.environ.get("TRACK_AUDIO_FORMAT") or "opus").strip().lower()
+TRACK_OPUS_BITRATE = _env_int("TRACK_OPUS_BITRATE", 256, 32, 510)
+FFMPEG_FIXED = os.environ.get("TRACK_FFMPEG") or r"C:\ffmpeg\bin\ffmpeg.exe"
+FFPROBE_FIXED = os.environ.get("TRACK_FFPROBE") or r"C:\ffmpeg\bin\ffprobe.exe"
+
+
+def _find_tool(name, fixed):
+    """ffmpeg/ffprobe lookup: PATH first, then the explicit fallback path."""
+    found = shutil.which(name)
+    if found:
+        return found
+    return fixed if fixed and os.path.isfile(fixed) else None
+
+
+def _track_audio_ext():
+    """Extension for NEW tracks: .opus unless WAV was explicitly requested."""
+    return AUDIO_EXT_WAV if TRACK_AUDIO_FORMAT == "wav" else AUDIO_EXT_OPUS
+
+
+def _audio_url(track_id, path):
+    """URL of a stored track; the extension follows the file on disk."""
+    return f"/audio/{track_id}{os.path.splitext(path)[1].lower()}"
+
+
+def _track_file(track_id, dirs=None, prefer_ext=None):
+    """Locate a stored track file in dirs (default: current tracks dir, then prev)."""
+    exts = [e for e in (prefer_ext,) + AUDIO_EXTS if e in AUDIO_EXTS]
+    for directory in ([get_tracks_dir(), get_prev_tracks_dir()] if dirs is None else dirs):
+        if not directory:
+            continue
+        for ext in dict.fromkeys(exts):
+            path = os.path.join(directory, f"{track_id}{ext}")
+            if os.path.isfile(path):
+                return path
+    return None
+
+
+def _transcode_to_opus(wav_src, out_path, bitrate_kbps=None):
+    """Encode wav_src -> out_path (Ogg Opus) atomically; raises on failure."""
+    ffmpeg = _find_tool("ffmpeg", FFMPEG_FIXED)
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found")
+    tmp = out_path + ".part"
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", wav_src, "-vn", "-map_metadata", "-1",
+        "-c:a", "libopus", "-b:a", f"{bitrate_kbps or TRACK_OPUS_BITRATE}k",
+        "-vbr", "on", "-f", "opus", tmp,
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=900)
+        if proc.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+            tail = (proc.stderr or b"").decode("utf-8", "replace").strip()[-200:]
+            raise RuntimeError(f"ffmpeg rc={proc.returncode}: {tail}")
+        os.replace(tmp, out_path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return out_path
+
+
+def _audio_duration_sec(path):
+    """Duration in seconds of a stored track: WAV header, else ffprobe."""
+    if path.lower().endswith(AUDIO_EXT_WAV):
+        try:
+            with wave.open(path, "rb") as w:
+                return round(w.getnframes() / (w.getframerate() or 1), 2)
+        except Exception:
+            pass
+    ffprobe = _find_tool("ffprobe", FFPROBE_FIXED)
+    if not ffprobe:
+        return None
+    try:
+        proc = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", path],
+            capture_output=True, timeout=60)
+        if proc.returncode != 0:
+            return None
+        return round(float(proc.stdout.decode("utf-8", "replace").strip()), 2)
+    except Exception:
+        return None
+
+
+# ------------------------------------------------------ track metadata ------
+# Every track keeps its full generation recipe forever: the exact worker
+# payload, the idea (source/model/args), the pick, the mode settings snapshot,
+# the worker result and the published audio facts. It lives in the track
+# record under `generation` (so the API shows it) and durably in a small
+# `<tracks_dir>/<id>.json` sidecar next to the audio file. Sidecars are never
+# pruned: they outlive audio pruning, the HISTORY_KEEP window and a lost
+# state_db, and orphan recovery rebuilds full records from them instead of
+# synthetic id stubs.
+TRACK_META_EXT = ".json"
+TRACK_META_SCHEMA = 1
+TRACK_META_FILL_KEYS = (
+    "seed", "finished_at", "caption", "lyrics", "genre_label", "vocal_gender", "bpm",
+    "duration_sec", "requested_duration_sec", "target_energy", "title", "source",
+    "ace_id", "pick_seq",
+)
+
+
+def _sidecar_path(track_id, directory=None):
+    return os.path.join(directory or get_tracks_dir(), f"{track_id}{TRACK_META_EXT}")
+
+
+def _write_track_sidecar(record, directory=None):
+    """Atomically persist one track's metadata record as <id>.json. Never raises."""
+    tid = record.get("id") if isinstance(record, dict) else None
+    if not tid:
+        return False
+    path = _sidecar_path(tid, directory)
+    try:
+        payload = copy.deepcopy(record)
+        payload["meta_schema"] = TRACK_META_SCHEMA
+        payload["meta_saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        tmp = path + ".tmp"
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        with open(tmp, "wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        return True
+    except Exception as exc:
+        _log(f"[meta] sidecar write failed id={tid} ({type(exc).__name__}: {exc})")
+        return False
+
+
+def _read_track_sidecar(track_id, directory=None):
+    """Load <id>.json metadata sidecar. Explicit directory or current, then prev."""
+    for directory_path in ([directory] if directory else [get_tracks_dir(), get_prev_tracks_dir()]):
+        if not directory_path:
+            continue
+        path = os.path.join(directory_path, f"{track_id}{TRACK_META_EXT}")
+        try:
+            if not os.path.isfile(path):
+                continue
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and data.get("id"):
+                return data
+        except Exception:
+            continue
+    return None
+
+
+def _sync_record_with_audio(record, tdir=None):
+    """Point audio_url at the file on disk; mark audio_missing when it is gone."""
+    tid = record.get("id")
+    path = _track_file(tid, dirs=[tdir or get_tracks_dir()]) if tid else None
+    if path:
+        record["audio_url"] = _audio_url(tid, path)
+        record.pop("audio_missing", None)
+    else:
+        record["audio_url"] = None
+        if record.get("status") in ("ready", "played"):
+            record["audio_missing"] = True
+    return record
+
+
+def _enrich_record_from_sidecar(record, tdir=None):
+    """Fill a db record's missing metadata from its <id>.json sidecar."""
+    tid = record.get("id")
+    if not tid:
+        return record
+    side = _read_track_sidecar(tid, directory=tdir or get_tracks_dir())
+    if not side:
+        return record
+    if not record.get("generation") and isinstance(side.get("generation"), dict):
+        record["generation"] = copy.deepcopy(side["generation"])
+    stub_title = f"Трек {tid}"
+    for key in TRACK_META_FILL_KEYS:
+        current = record.get(key)
+        is_stub = ((key == "title" and current == stub_title)
+                   or (key == "source" and current == "orphan-wav"))
+        if (current in (None, "") or is_stub) and side.get(key) not in (None, ""):
+            record[key] = copy.deepcopy(side[key])
+    return record
+
+
+def _backfill_sidecars(tdir, ready, history):
+    """Write <id>.json for every known track that does not have one yet."""
+    written = 0
+    for record in list(ready) + list(history):
+        if not isinstance(record, dict) or not record.get("id"):
+            continue
+        if os.path.isfile(_sidecar_path(record["id"], tdir)):
+            continue
+        if _write_track_sidecar(record, tdir):
+            written += 1
+    return written
+
+
 # ------------------------------------------------------------ tracks storage --
 # Mutable tracks directory. Priority: settings.tracks_dir > settings.tracks_drive
 # (=> <drive>:\ACE-Radio-Tracks) > env TRACKS_DIR > <ace-radio>/tracks.
@@ -225,6 +444,15 @@ if isinstance(_db_turbo, bool):
         print(f"[turbo] state_db turbo={_db_turbo} differs from env/default "
               f"{_db_turbo_default}; keeping env/default (process not auto-spawned)", flush=True)
 os.makedirs(_current_tracks_dir, exist_ok=True)
+if _track_audio_ext() == AUDIO_EXT_OPUS:
+    if _find_tool("ffmpeg", FFMPEG_FIXED):
+        print(f"[storage] new tracks: opus {TRACK_OPUS_BITRATE} kbps "
+              f"(ffmpeg: {_find_tool('ffmpeg', FFMPEG_FIXED)})", flush=True)
+    else:
+        print("[storage] ffmpeg not found: new tracks stay WAV "
+              "(set TRACK_FFMPEG to enable opus)", flush=True)
+else:
+    print("[storage] new tracks: wav (TRACK_AUDIO_FORMAT=wav)", flush=True)
 
 
 def get_tracks_dir():
@@ -264,11 +492,11 @@ def _resolve_storage_choice(settings):
 
 
 def set_tracks_dir(new_dir):
-    """Switch the active tracks directory, migrating existing WAVs.
+    """Switch the active tracks directory, migrating existing track files.
 
     Creates + probes the new dir, switches the global, then copies every
-    *.wav old->new (verify size) and deletes the original only on success.
-    Same directory = no-op. Returns (ok, error).
+    *.wav / *.opus old->new (verify size) and deletes the original only on
+    success. Same directory = no-op. Returns (ok, error).
     """
     global _current_tracks_dir, _prev_tracks_dir
     norm, err = _validate_tracks_path(new_dir)
@@ -290,7 +518,7 @@ def set_tracks_dir(new_dir):
         _current_tracks_dir = norm
     # Migrate outside the lock so downloads/prune keep flowing into the new dir.
     try:
-        names = [f for f in os.listdir(old) if f.lower().endswith(".wav")]
+        names = [f for f in os.listdir(old) if f.lower().endswith(AUDIO_EXTS + (TRACK_META_EXT,))]
     except Exception:
         names = []
     moved = 0
@@ -307,7 +535,7 @@ def set_tracks_dir(new_dir):
             moved += 1
         except Exception as e:
             print(f"[storage] migrate {name} failed ({type(e).__name__}); original kept", flush=True)
-    print(f"[storage] tracks_dir switched {old} -> {norm} (migrated {moved} wav)", flush=True)
+    print(f"[storage] tracks_dir switched {old} -> {norm} (migrated {moved} file(s))", flush=True)
     return True, None
 
 
@@ -495,67 +723,138 @@ HISTORY_KEEP = 60                    # in-memory history cap (records only, file
 # update_mode (and prune when it nulled audio_urls).
 
 def _wav_duration_for_db(path):
-    try:
-        with wave.open(path, "rb") as w:
-            frames = w.getnframes()
-            rate = w.getframerate() or 1
-            return round(frames / rate, 2)
-    except Exception:
-        return None
+    """Legacy alias: duration of a stored track file (WAV, Opus, ...)."""
+    return _audio_duration_sec(path)
+
+
+def _orphan_timestamp(tid, audio_path, side, tracks_dir):
+    """Sort/created timestamp for a recovered record: sidecar time, else file mtime."""
+    if isinstance(side, dict):
+        for key in ("created_at", "started_at", "played_at"):
+            raw = side.get(key)
+            if isinstance(raw, str) and raw:
+                try:
+                    return datetime.datetime.fromisoformat(raw).timestamp()
+                except Exception:
+                    pass
+    for path in (audio_path, os.path.join(tracks_dir, f"{tid}{TRACK_META_EXT}")):
+        try:
+            if path and os.path.isfile(path):
+                return os.path.getmtime(path)
+        except Exception:
+            continue
+    return 0.0
 
 
 def _orphan_histories_from_dir(tracks_dir, known_ids):
-    """On-disk WAV recovery for restarted servers / switched folders.
+    """On-disk track recovery for restarted servers / switched folders.
 
-    Every <12hex>.wav in tracks_dir whose id is not in known_ids becomes a
-    played history record: title from the id, created_at from the file mtime,
-    duration from the WAV header (None when unreadable). genre_id stays None
-    (the front renders a fallback icon/label for it) and lang None ('—').
-    Ordered oldest mtime first, matching live append order.
+    Candidates are audio files (`<12hex>.opus` / `<12hex>.wav`) and metadata
+    sidecars (`<12hex>.json`) in tracks_dir whose id is not in known_ids. A
+    sidecar restores the FULL record saved when the track was generated
+    (title, caption, lyrics, generation recipe, ...); an audio file without a
+    sidecar falls back to an id-stub record. Recovered records join history as
+    played (a sidecar marked failed stays failed), with audio_url=None and
+    audio_missing=True when the audio file is gone. Ordered oldest first,
+    matching live append order.
     """
     out = []
     try:
         names = os.listdir(tracks_dir)
     except Exception:
         return out
+    audio_by_id = {}
+    meta_by_id = {}
     for name in names:
-        m = re.fullmatch(r"([0-9a-f]{12})\.wav", name, re.IGNORECASE)
-        if not m:
+        m = re.fullmatch(r"([0-9a-f]{12})\.(?:wav|opus)", name, re.IGNORECASE)
+        if m:
+            tid = m.group(1).lower()
+            if tid in known_ids:
+                continue
+            path = os.path.join(tracks_dir, name)
+            try:
+                mtime = os.path.getmtime(path)
+            except Exception:
+                continue
+            if tid not in audio_by_id or audio_by_id[tid][0] < mtime:
+                audio_by_id[tid] = (mtime, path)
             continue
-        tid = m.group(1).lower()
-        if tid in known_ids:
-            continue
-        path = os.path.join(tracks_dir, name)
-        try:
-            mtime = os.path.getmtime(path)
-        except Exception:
-            continue
-        out.append((mtime, {
-            "id": tid,
-            "title": f"Трек {tid}",
-            "genre_id": None,
-            "genre_label": None,
-            "goal": None,
-            "lang": None,
-            "vocal_gender": None,
-            "bpm": None,
-            "duration_sec": _wav_duration_for_db(path),
-            "requested_duration_sec": None,
-            "started_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
-            "caption": "",
-            "lyrics": "",
-            "audio_url": f"/audio/{tid}.wav",
-            "status": "played",
-            "created_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
-            "played_at": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
-            "ace_id": None,
-            "error": None,
-            "source": "orphan-wav",
-            "pool_id": None,
-            "pool_port": None,
-            "target_energy": None,
-            "progress": None,
-        }))
+        m = re.fullmatch(r"([0-9a-f]{12})\.json", name, re.IGNORECASE)
+        if m:
+            tid = m.group(1).lower()
+            if tid not in known_ids:
+                meta_by_id[tid] = os.path.join(tracks_dir, name)
+
+    for tid in sorted(set(audio_by_id) | set(meta_by_id)):
+        audio_path = (audio_by_id.get(tid) or (None, None))[1]
+        side = None
+        if tid in meta_by_id:
+            try:
+                with open(meta_by_id[tid], "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict) and data.get("id"):
+                    side = data
+            except Exception:
+                side = None
+        base_ts = _orphan_timestamp(tid, audio_path, side, tracks_dir)
+        base_iso = datetime.datetime.fromtimestamp(base_ts).isoformat(timespec="seconds")
+        if side:
+            rec = copy.deepcopy(side)
+            rec.pop("meta_schema", None)
+            rec.pop("meta_saved_at", None)
+            rec["id"] = tid
+            status = rec.get("status")
+            rec["status"] = status if status in ("played", "failed") else "played"
+            rec.setdefault("title", f"Трек {tid}")
+            for key in ("genre_id", "genre_label", "goal", "lang", "vocal_gender", "bpm",
+                        "requested_duration_sec", "started_at", "ace_id", "error",
+                        "pool_id", "pool_port", "target_energy", "pick_seq"):
+                rec.setdefault(key, None)
+            rec.setdefault("caption", "")
+            rec.setdefault("lyrics", "")
+            rec.setdefault("created_at", base_iso)
+            rec.setdefault("started_at", rec.get("created_at"))
+            rec.setdefault("source", "sidecar")
+            if rec["status"] == "played":
+                rec["played_at"] = rec.get("played_at") or base_iso
+        else:
+            rec = {
+                "id": tid,
+                "title": f"Трек {tid}",
+                "genre_id": None,
+                "genre_label": None,
+                "goal": None,
+                "lang": None,
+                "vocal_gender": None,
+                "bpm": None,
+                "duration_sec": None,
+                "requested_duration_sec": None,
+                "started_at": base_iso,
+                "caption": "",
+                "lyrics": "",
+                "audio_url": None,
+                "status": "played",
+                "created_at": base_iso,
+                "played_at": base_iso,
+                "ace_id": None,
+                "error": None,
+                "source": "orphan-wav",
+                "pool_id": None,
+                "pool_port": None,
+                "target_energy": None,
+                "progress": None,
+            }
+        if audio_path:
+            rec["audio_url"] = _audio_url(tid, audio_path)
+            rec.pop("audio_missing", None)
+            if rec.get("duration_sec") is None:
+                rec["duration_sec"] = _audio_duration_sec(audio_path)
+        else:
+            rec["audio_url"] = None
+            if rec.get("status") == "played":
+                rec["audio_missing"] = True
+        rec["progress"] = None
+        out.append((base_ts, rec))
     out.sort(key=lambda kv: kv[0])
     return [rec for _, rec in out]
 # ---------------------------------------------------------------- NeuralDeep --
@@ -677,7 +976,87 @@ def _fallback_phrase():
     return random.choice(P.TITLE_FALLBACK_PHRASES)
 
 
-def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hint=None):
+def _title_key(value):
+    s = str(value or "").casefold().replace("ё", "е")
+    s = re.sub(r"[^\w\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+_TITLE_BANNED = {_title_key(x) for x in (
+    "Focus and Work", "Deep Work", "Deep Current", "Golden Hour Drive",
+    "Work and Focus", "Deep Focus", "Night Drive", "Morning Coffee",
+    "Chill Vibes", "Lost in Thought", "City Lights", "Neon Dreams",
+    "Фокус и работа", "Глубокая работа", "Глубокий поток",
+)}
+_TITLE_ADJ_EN = [
+    "Velvet", "Amber", "Quiet", "Paper", "Silver", "Hollow", "Gentle",
+    "Dusty", "Soft", "Faded", "Distant", "Slow", "Sunlit", "Muted", "Pale",
+    "Copper", "Indigo", "Warm", "Lazy", "Drifting", "Crimson", "Hushed",
+    "Low", "Afterglow", "Rainwashed", "Tender",
+]
+_TITLE_NOUN_EN = [
+    "Static", "Lantern", "Avenue", "Window", "Garden", "Tide", "Echo",
+    "Signal", "Letters", "Sidewalk", "Harbor", "Postcard", "Motel",
+    "Skyline", "Cassette", "Bloom", "Horizon", "Ferry", "Attic", "Rooftop",
+    "Orbit", "Meadow", "Lighthouse", "Cinema", "Station", "Feather",
+]
+_TITLE_ADJ_RU = [
+    "Тихий", "Медленный", "Тёплый", "Вечерний", "Далёкий", "Лунный",
+    "Бархатный", "Янтарный", "Бледный", "Мягкий", "Северный", "Ночной",
+    "Старый", "Домашний", "Туманный", "Светлый", "Последний", "Ленивый",
+    "Стеклянный", "Медовый", "Синий", "Розовый", "Уютный", "Забытый",
+]
+_TITLE_NOUN_RU = [
+    "Огонь", "Дождь", "Ветер", "Город", "Дом", "Берег", "Снег", "Свет",
+    "Сад", "Путь", "Мост", "Поезд", "Окно", "Двор", "Остров", "Трамвай",
+    "Закат", "Рассвет", "Туман", "Плед", "Чай", "Пластинка", "Улица",
+    "Река", "Тень", "Причал",
+]
+
+
+def _unique_title(title, genre, lang, recent_titles=None):
+    used = set()
+    for item in recent_titles or []:
+        key = _title_key(item)
+        if key:
+            used.add(key)
+    cleaned = str(title or "").strip().strip("\"'«»").strip()
+    key = _title_key(cleaned)
+    if cleaned and len(cleaned) <= 90 and key not in _TITLE_BANNED and key not in used:
+        return cleaned
+    adjs, nouns = (_TITLE_ADJ_RU, _TITLE_NOUN_RU) if lang == "ru" else (_TITLE_ADJ_EN, _TITLE_NOUN_EN)
+    for _ in range(400):
+        candidate = f"{random.choice(adjs)} {random.choice(nouns)}"
+        ck = _title_key(candidate)
+        if ck not in _TITLE_BANNED and ck not in used:
+            return candidate
+    base = f"{random.choice(adjs)} {random.choice(nouns)}"
+    i = 2
+    while _title_key(f"{base} {i}") in used:
+        i += 1
+    return f"{base} {i}"
+
+
+def _recent_titles_for_prompt(limit=40):
+    out = []
+    with STATE.lock:
+        gens = list(STATE.generating_by_id.values()) if STATE.generating_by_id else (
+            [STATE.generating] if STATE.generating else [])
+        for t in list(reversed(STATE.history[-limit:])) + STATE.ready + gens:
+            if not isinstance(t, dict):
+                continue
+            title = str(t.get("title") or "").strip()
+            if not title or title in ("Генерация…",) or title.startswith("Трек "):
+                continue
+            if title not in out:
+                out.append(title)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hint=None,
+               recent_titles=None):
     """Ask NeuralDeep (if present), else the fallback. Never raises."""
     goal = P.GOAL_BY_ID.get(goal_id, P.GOAL_BY_ID["mix"])
     genre = P.GENRE_BY_ID.get(genre_id, P.GENRES[0])
@@ -688,6 +1067,8 @@ def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hin
                 _nd_kwargs["duration_sec"] = duration_sec
             if bpm_hint is not None:
                 _nd_kwargs["bpm_hint"] = bpm_hint
+            if recent_titles:
+                _nd_kwargs["recent_titles"] = list(recent_titles)
             _call_kwargs = dict(
                 goal_id=goal_id,
                 goal_label=goal.get("label", goal_id),
@@ -1112,6 +1493,7 @@ class RadioState:
         self.pool_busy = {p["id"]: None for p in ACE_POOLS}  # pool_id -> track_id
         self._starting = 0       # pools claimed but track not yet published
         self.history = []      # played (and failed) tracks, newest last
+        self._sidecars_backfilled = False
         try:
             self._restore_from_db(_PERSISTED_DB)
         except Exception as _e:
@@ -1174,7 +1556,10 @@ class RadioState:
             if t.get("status") not in ("played", "failed") or t["id"] in seen:
                 continue
             seen.add(t["id"])
-            self.history.append(copy.deepcopy(t))
+            rec = copy.deepcopy(t)
+            _enrich_record_from_sidecar(rec, tdir)
+            _sync_record_with_audio(rec, tdir)
+            self.history.append(rec)
         restored_ready = 0
         for t in db.get("ready") or []:
             if not isinstance(t, dict) or not t.get("id") or t["id"] in seen:
@@ -1182,8 +1567,10 @@ class RadioState:
             seen.add(t["id"])
             rec = copy.deepcopy(t)
             rec["status"] = "ready"
-            if os.path.isfile(os.path.join(tdir, f"{t['id']}.wav")):
-                rec["audio_url"] = f"/audio/{t['id']}.wav"
+            _enrich_record_from_sidecar(rec, tdir)
+            _ready_path = _track_file(t["id"], dirs=[tdir])
+            if _ready_path:
+                rec["audio_url"] = _audio_url(t["id"], _ready_path)
                 rec.pop("audio_missing", None)
             else:
                 # Keep the record, but mark it unavailable instead of silently losing it.
@@ -1193,6 +1580,11 @@ class RadioState:
             restored_ready += 1
         orphans = _orphan_histories_from_dir(tdir, seen)
         self.history.extend(orphans)
+        # Every known track gets a durable <id>.json metadata sidecar (backfill
+        # for records restored from state_db that predate the sidecars).
+        if not self._sidecars_backfilled:
+            self._sidecars_backfilled = True
+            _backfill_sidecars(tdir, self.ready, self.history)
         if db.get("history") or db.get("ready") or orphans:
             print(f"[state] restored history={len(self.history)} ready={restored_ready} "
                   f"orphans={len(orphans)} tracks_dir={tdir}", flush=True)
@@ -1347,11 +1739,18 @@ class RadioState:
             "generating_tracks": _copy(gen_tracks_ref),
             "history": _copy(history_ref),
         }
-    def ready_plus_generating(self):
+    def ahead_plus_generating(self):
+        """Buffer fill: tracks ahead of playback + generating.
+
+        ready[0] is exposed as now_playing and is already being played, so it
+        does not occupy the "tracks ahead" (buffer) reserve. Counting it made
+        the dispatcher stop at ready=[current, next] even though only one
+        track was actually ahead of playback.
+        """
         with self.lock:
             gen_n = len(self.generating_by_id) if self.generating_by_id \
                 else (1 if self.generating else 0)
-            return len(self.ready) + gen_n
+            return max(0, len(self.ready) - 1) + gen_n
 
     def buffer_target(self):
         with self.lock:
@@ -1374,6 +1773,12 @@ class RadioState:
         Prevents two turbo workers from both passing the buffer check at
         the same moment and overshooting the target. The claim is released
         once the real track is published via set_generating (or on failure).
+
+        GPU priority (TURBO): pool-23765 (primary) always takes a needed
+        track. pool-23766 (secondary) is allowed only on queue hunger:
+        no ready track ahead of now_playing, primary already busy, and the
+        buffer still has a free slot. So a single requested next track never
+        alternates between GPUs.
         """
         with self.lock:
             if self.pool_busy.get(pool_id) is not None:
@@ -1382,9 +1787,22 @@ class RadioState:
                 target = max(0, int(self.mode.get("buffer", 3)))
             except Exception:
                 target = 3
-            in_flight = len(self.ready) + len(self.generating_by_id) + self._starting
+            gen_n = len(self.generating_by_id) if self.generating_by_id \
+                else (1 if self.generating else 0)
+            ahead_ready = max(0, len(self.ready) - 1)  # ready[0] = now_playing
+            in_flight = ahead_ready + gen_n + self._starting
             if in_flight >= target:
                 return False
+            primary_id = ACE_POOLS[0].get("id") if ACE_POOLS else None
+            if pool_id != primary_id:
+                if not bool(self.mode.get("turbo", False)):
+                    return False
+                primary_busy = (primary_id is not None and
+                                self.pool_busy.get(primary_id) is not None)
+                # Queue hunger: zero ready tracks ahead of playback; the
+                # secondary helps only when primary is already occupied.
+                if ahead_ready != 0 or not primary_busy:
+                    return False
             self._starting += 1
             self.pool_busy[pool_id] = "__starting__"
             return True
@@ -1510,6 +1928,7 @@ class RadioState:
                     t["status"] = "played"
                     t["played_at"] = t.get("played_at") or datetime.datetime.now().isoformat(timespec="seconds")
                     self.history.append(t)
+                    _write_track_sidecar(t)
                     break
             else:
                 # idempotent: already played / unknown id -> no-op
@@ -1571,10 +1990,12 @@ class RadioState:
             elif track.get("status") in ("failed", "played"):
                 self.history.append(track)
             self._save_db_locked()
+        # Durable metadata for this track whatever its outcome (ready/failed).
+        _write_track_sidecar(track)
         self.wake_all()
 
     def prune(self):
-        """Delete oldest played WAVs when played>30 or files>30. Records stay."""
+        """Delete oldest played track files (wav/opus) when played>30 or files>30. Records stay."""
         tdir = get_tracks_dir()
         pdir = get_prev_tracks_dir()
         with self.lock:
@@ -1583,7 +2004,7 @@ class RadioState:
             victims = played[:over_played] if over_played else []
             # count files on disk (cheap, small dir)
             try:
-                files = [f for f in os.listdir(tdir) if f.endswith(".wav")]
+                files = [f for f in os.listdir(tdir) if f.lower().endswith(AUDIO_EXTS)]
             except Exception:
                 files = []
             over_files = len(files) - MAX_FILES_KEPT
@@ -1597,27 +2018,41 @@ class RadioState:
                 for _d in (tdir, pdir):
                     if not _d:
                         continue
-                    try:
-                        os.remove(os.path.join(_d, f"{tid}.wav"))
-                        break
-                    except Exception:
+                    for _ext in AUDIO_EXTS:
+                        try:
+                            os.remove(os.path.join(_d, f"{tid}{_ext}"))
+                            break
+                        except Exception:
+                            continue
+                    else:
                         continue
+                    break
             with self.lock:
                 t["audio_url"] = None
+                if t.get("status") == "played":
+                    t["audio_missing"] = True
         if victims:
             with self.lock:
                 self._save_db_locked()
         # also trim any stray oldest files with no record overlap (rare)
         try:
-            files = [f for f in os.listdir(tdir) if f.endswith(".wav")]
+            files = [f for f in os.listdir(tdir) if f.lower().endswith(AUDIO_EXTS)]
             if len(files) > MAX_FILES_KEPT:
                 paths = sorted((os.path.join(tdir, f) for f in files),
                                key=lambda p: _safe_mtime(p))
                 for p in paths[:len(paths) - MAX_FILES_KEPT]:
+                    tid = os.path.splitext(os.path.basename(p))[0]
                     try:
                         os.remove(p)
                     except Exception:
-                        pass
+                        continue
+                    # do not leave history records pointing at a deleted file
+                    with self.lock:
+                        for _t in self.history:
+                            if (isinstance(_t, dict) and _t.get("id") == tid
+                                    and _t.get("audio_url")):
+                                _t["audio_url"] = None
+                                _t["audio_missing"] = True
         except Exception:
             pass
 
@@ -1709,10 +2144,12 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     with STATE.seq_lock:
         _duration_sec = _choose_requested_duration_sec(settings, track, pick, mode.get("settings"), rng=STATE.rng)
     requested_duration_sec = _duration_sec
+    recent_titles = _recent_titles_for_prompt()
     idea = build_idea(
         goal_id, genre_id, lang, vocal_gender,
         duration_sec=_duration_sec,
         bpm_hint=int(pick_bpm) if pick_bpm else None,
+        recent_titles=recent_titles,
     )
     caption = (idea.get("caption") or "").strip()
     if pick_bpm:
@@ -1722,7 +2159,8 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         else:
             caption = f"{caption}, {_bpm_int} BPM" if caption else f"{_bpm_int} BPM"
     lyrics = (idea.get("lyrics") or "").strip()
-    title = (idea.get("title") or "").strip()
+    title = _unique_title((idea.get("title") or "").strip(), genre, lang, recent_titles)
+    idea["title"] = title
     if lang in ("ru", "en"):
         source_lang = lang
     elif lang == "instrumental":
@@ -1785,6 +2223,43 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         payload["language"] = source_lang
     if pick_bpm:
         payload["bpm"] = int(pick_bpm)
+    # Full generation recipe, persisted with the track record and in the
+    # <id>.json metadata sidecar (see TRACK METADATA block): exactly what was
+    # asked from the idea generator and from the worker, with what settings.
+    generation = {
+        "options": copy.deepcopy(payload),
+        "idea": {
+            "source": idea.get("source", "fallback"),
+            "model": (getattr(_neuraldeep, "MODEL", None)
+                      if (_neuraldeep is not None and idea.get("source") == "neuraldeep") else None),
+            "language": idea.get("language"),
+            "duration_sec": _duration_sec,
+            "bpm_hint": int(pick_bpm) if pick_bpm else None,
+            "recent_titles": list(recent_titles or []),
+        },
+        "pick": {
+            "genre_id": genre_id,
+            "lang": lang,
+            "vocal_gender": vocal_gender,
+            "bpm": int(pick_bpm) if pick_bpm else None,
+            "target_energy": pick_target_energy,
+            "pick_seq": track.get("pick_seq"),
+        },
+        "mode": {
+            "goal": goal_id,
+            "lang": mode.get("lang"),
+            "genre_id": mode.get("genre_id"),
+            "buffer": mode.get("buffer"),
+            "settings": copy.deepcopy(settings),
+        },
+        "worker": {
+            "pool_id": pool.get("id"),
+            "pool_port": pool.get("port"),
+            "generator": os.environ.get("RADIO_GENERATOR", "headless"),
+        },
+        "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+    track["generation"] = generation
     # plan_caption intentionally NOT sent.
     def _on_progress(ev):
         prog = _normalize_progress({"stage": ev.get("stage"), "current": ev.get("current"),
@@ -1833,6 +2308,30 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
             GEN.discard(pool, session_dir)
         raise RuntimeError("headless generator returned no wav file")
     track["progress"] = None
+    generation["result"] = {
+        "ace_id": ace_id,
+        "session_id": result.get("session_id") or ace_id,
+        "samples": result.get("samples"),
+        "duration_sec": result.get("duration_sec"),
+        "music_tokens": result.get("music_tokens"),
+        "wav_gain": result.get("wav_gain"),
+        "wav_bytes": os.path.getsize(wav_src),
+        "seed": result.get("seed"),
+        "metadata": copy.deepcopy(meta),
+        "attempts": attempt + 1,
+    }
+    # The seed actually used: the worker resolves -1 and reports it in `done`;
+    # metadata may echo it too; otherwise the requested payload seed stands.
+    _seed_used = result.get("seed")
+    if _seed_used is None:
+        _seed_used = _metadata_value(meta, "seed", "seed_used", "used_seed")
+    if _seed_used is not None:
+        try:
+            track["seed"] = int(_seed_used)
+        except Exception:
+            pass
+    if track.get("seed") is None:
+        track["seed"] = payload.get("seed")
 
     # ---- metadata -> bpm/duration/title ------------------------------------
     if meta:
@@ -1856,30 +2355,55 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     if not track["title"]:
         track["title"] = f"{genre.get('label', genre_id)} · {_fallback_phrase()}"
 
-    # ---- publish WAV into the current tracks dir (atomic replace) ----------
+    # ---- publish the track audio into the current tracks dir (atomic) ------
+    # New tracks are stored as Ogg Opus (TRACK_OPUS_BITRATE kbps); the WAV the
+    # worker wrote is transcoded and then dropped with the session dir. When
+    # ffmpeg is unavailable the WAV itself is published instead.
     out_dir = get_tracks_dir()
     os.makedirs(out_dir, exist_ok=True)
-    out_path = os.path.join(out_dir, f"{track_id}.wav")
-    tmp_path = out_path + ".part"
+    out_path = None
     try:
-        try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except Exception:
-            pass
-        try:
-            os.replace(wav_src, tmp_path)
-        except Exception:
-            shutil.move(wav_src, tmp_path)
-        os.replace(tmp_path, out_path)
+        if _track_audio_ext() == AUDIO_EXT_OPUS:
+            opus_path = os.path.join(out_dir, f"{track_id}{AUDIO_EXT_OPUS}")
+            try:
+                out_path = _transcode_to_opus(wav_src, opus_path)
+            except Exception as exc:
+                _log(f"gen publish: opus encode failed id={track_id} ({exc}); keeping WAV")
+                out_path = None
+        if out_path is None:
+            out_path = os.path.join(out_dir, f"{track_id}{AUDIO_EXT_WAV}")
+            tmp_path = out_path + ".part"
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+            try:
+                os.replace(wav_src, tmp_path)
+            except Exception:
+                shutil.move(wav_src, tmp_path)
+            os.replace(tmp_path, out_path)
     finally:
         if session_dir:
             GEN.discard(pool, session_dir)
 
     if track["duration_sec"] is None:
-        track["duration_sec"] = result.get("duration_sec") or _wav_duration_sec(out_path)
-    track["audio_url"] = f"/audio/{track_id}.wav"
+        track["duration_sec"] = result.get("duration_sec") or _audio_duration_sec(out_path)
+    track["audio_url"] = _audio_url(track_id, out_path)
     track["status"] = "ready"
+    _ext = os.path.splitext(out_path)[1].lower()
+    generation["audio"] = {
+        "file": os.path.basename(out_path),
+        "ext": _ext,
+        "format": "opus" if _ext == AUDIO_EXT_OPUS else "wav",
+        "opus_bitrate_kbps": TRACK_OPUS_BITRATE if _ext == AUDIO_EXT_OPUS else None,
+        "bytes": os.path.getsize(out_path) if os.path.isfile(out_path) else None,
+    }
+    generation["finished_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+    track["finished_at"] = generation["finished_at"]
+    # Durable metadata copy next to the audio (the state_db record may be
+    # trimmed by HISTORY_KEEP or lost; the sidecar is never pruned).
+    _write_track_sidecar(track)
     _log(f"gen done  id={track_id} pool={pool.get('id')}:{pool.get('port')} ace={ace_id} bpm={track['bpm']} "
          f"dur={track['duration_sec']} title={track['title'][:60]!r}")
     return track
@@ -1955,9 +2479,10 @@ def _run_one_on_pool(pool, mode):
 def pool_worker(pool):
     """One producer worker per GPU pool (headless generator_worker.py per GPU).
 
-    Non-turbo: only pool[0]'s worker generates. Turbo: every pool worker
-    generates on its own GPU; whichever finishes immediately takes the
-    next track while total ready+generating < buffer.
+    Non-turbo: only pool[0]'s worker generates. Turbo: primary pool[0] is
+    always preferred for a needed slot; secondary pool[1] joins only on
+    queue hunger (no ready track ahead of playback, primary already busy).
+    Total ready+generating never exceeds buffer.
     """
     _log(f"pool worker started id={pool.get('id')} port={pool.get('port')} url={pool.get('url')}")
     _backoff = 2.0
@@ -1991,7 +2516,7 @@ def pool_worker(pool):
                 _backoff = min(10.0, _backoff * 1.5 if _backoff else 2.0)
                 continue
             _backoff = 2.0
-            if STATE.ready_plus_generating() >= STATE.buffer_target():
+            if STATE.ahead_plus_generating() >= STATE.buffer_target():
                 STATE.wait_pool(pool.get("id"), timeout=1.0)
                 STATE.clear_pool(pool.get("id"))
                 continue
@@ -2043,6 +2568,7 @@ MIME = {
     ".css": "text/css; charset=utf-8",
     ".json": "application/json; charset=utf-8",
     ".wav": "audio/wav",
+    ".opus": "audio/ogg",
     ".mp3": "audio/mpeg",
     ".png": "image/png",
     ".svg": "image/svg+xml",
@@ -2231,20 +2757,16 @@ class Handler(BaseHTTPRequestHandler):
         self._send_bytes(body, MIME.get(ext, "application/octet-stream"))
 
     def _serve_audio(self, path):
-        # /audio/<track_id>.wav — track_id is our own 12-hex, never a path
-        m = re.match(r"^/audio/([A-Za-z0-9_-]+)\.wav$", path)
+        # /audio/<track_id>.<wav|opus> — track_id is our own 12-hex, never a path.
+        # The extension follows the stored file; a legacy .wav URL still
+        # resolves to the same track after it was re-encoded to .opus.
+        m = re.match(r"^/audio/([A-Za-z0-9_-]+)\.(wav|opus)$", path)
         if not m:
             self._send_json({"error": "bad audio path"}, 400)
             return
         track_id = m.group(1)
-        fpath = os.path.join(get_tracks_dir(), f"{track_id}.wav")
-        if not os.path.isfile(fpath):
-            _prev = get_prev_tracks_dir()
-            if _prev:
-                _cand = os.path.join(_prev, f"{track_id}.wav")
-                if os.path.isfile(_cand):
-                    fpath = _cand
-        if not os.path.isfile(fpath):
+        fpath = _track_file(track_id, prefer_ext="." + m.group(2).lower())
+        if not fpath:
             self._send_json({"error": "audio not found"}, 404)
             return
         size = os.path.getsize(fpath)
@@ -2287,7 +2809,8 @@ class Handler(BaseHTTPRequestHandler):
         status = 206 if partial else 200
         if partial:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-        self._send_bytes(body, "audio/wav", status=status, extra_headers=headers)
+        mime = AUDIO_MIME.get(os.path.splitext(fpath)[1].lower(), "audio/wav")
+        self._send_bytes(body, mime, status=status, extra_headers=headers)
 
     def _send_not_found(self):
         if self.command == "HEAD":

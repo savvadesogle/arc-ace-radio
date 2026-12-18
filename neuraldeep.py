@@ -179,8 +179,12 @@ _SYSTEM = (
     "Write the chorus ONCE in full and repeat it VERBATIM (identical words and line breaks) at every "
     "return -- never write a variant chorus. Keep lines short and singable (see the duration budgets "
     "in the user prompt); normal capitalisation, minimal punctuation, no explanations or meta/genre "
-    "words inside sung lines. title: short song title in the language of the lyrics "
-    "(English for instrumental)."
+    "words inside sung lines. title: short ORIGINAL, specific, evocative song title "
+    "(2-5 words, concrete image or scene) in the language of the lyrics (English for "
+    "instrumental). Never reuse or closely paraphrase any title from the used-titles "
+    "list in the user prompt. Ban generic slogans/clichés such as 'Focus and Work', "
+    "'Deep Work', 'Deep Current', 'Golden Hour Drive', 'Night Drive', 'Morning Coffee', "
+    "'Chill Vibes', 'Lost in Thought', 'City Lights', 'Neon Dreams' -- invent a fresh title."
 )
 
 
@@ -261,7 +265,8 @@ def _duration_budget_note(duration_sec, lang: str) -> str:
 
 def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
                  vocal_gender: str | None, goal_id: str,
-                 duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None) -> str:
+                 duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
+                 recent_titles=None) -> str:
     mood, tempo = _goal_hint(goal_id)
     vocal = _vocal_desc(lang, vocal_gender)
     bpm = _coerce_positive_number(bpm_hint)
@@ -299,6 +304,17 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
             "(English tags only, same song, keep the vocal slot), and keep "
             f'title and lyrics unchanged. Previous caption: "{caption_rewrite}"'
         )
+    elif recent_titles:
+        clean = []
+        for t in recent_titles:
+            s = str(t or "").strip()
+            if s and s not in clean:
+                clean.append(s)
+        if clean:
+            lines.append(
+                "Already used track titles (do NOT reuse or closely paraphrase any of them; "
+                "invent a fresh specific title): " + "; ".join(clean[:40]) + "."
+            )
     lines.append('Return JSON: {"title": ..., "caption": "English tags only", "lyrics": ...}.')
     return "\n".join(lines)
 
@@ -307,6 +323,7 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
 def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: str,
                lang: str, vocal_gender: str | None,
                duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
+               recent_titles=None,
                max_attempts: int | None = None, timeout: float | None = None) -> dict:
     attempts = max(1, int(max_attempts or MAX_ATTEMPTS))
     request_timeout = TIMEOUT if timeout is None else float(timeout)
@@ -318,7 +335,7 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
                 goal_label=goal_label, genre_label_en=genre_label_en, lang=lang,
                 vocal_gender=vocal_gender, goal_id=goal_id,
                 duration_sec=duration_sec, bpm_hint=bpm_hint,
-                caption_rewrite=caption_rewrite)},
+                caption_rewrite=caption_rewrite, recent_titles=recent_titles)},
         ],
         "temperature": 0.85,
         "max_tokens": _max_tokens_for_duration(duration_sec),
@@ -709,7 +726,8 @@ def _ensure_vocal_tag(caption: str, lang: str, vocal_gender: str | None) -> str:
 
 
 def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_en,
-                  lang, vocal_gender=None, duration_sec=None, bpm_hint=None) -> dict:
+                  lang, vocal_gender=None, duration_sec=None, bpm_hint=None,
+                  recent_titles=None) -> dict:
     """Generate a song idea via NeuralDeep; on ANY API failure return offline fallback.
 
     lang: "ru" | "en" | "instrumental" (validated; ValueError otherwise).
@@ -731,6 +749,7 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
             api_key, goal_id=goal_id, goal_label=goal_label,
             genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
             duration_sec=duration_sec, bpm_hint=bpm_hint,
+            recent_titles=recent_titles,
         )
     except NeuralDeepError:
         return generate_fallback(**fallback_kwargs)

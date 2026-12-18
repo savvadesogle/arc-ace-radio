@@ -17,7 +17,7 @@
         <span class="live-dot"></span>эфир
       </span>
     </div>
-    <p class="tagline">Вся музыка написана и спета нейросетью на нашей карте. Эфир общий: на каждом жанре все слышат одно и то же.</p>
+<p class="tagline">Треки пишет и поёт нейросеть на локальных видеокартах. Эфир один для всех слушателей.</p>
   </header>
 
   <div id="serverBanner" class="banner hidden" role="alert">
@@ -60,7 +60,7 @@
           <span class="spacer"></span>
           <button id="eqToggleBtn" class="ghost-btn is-active" type="button">🎚 Эквалайзер</button>
           <button id="lyricsBtn" class="ghost-btn" type="button">📄 Слова</button>
-          <button id="skipBtn" class="ghost-btn" type="button">⏭ Следующий</button>
+          <button id="skipBtn" class="ghost-btn" type="button" disabled title="Следующий трек ещё не готов">⏭ Следующий</button>
         </div>
 
         <div class="next-row">
@@ -92,17 +92,17 @@
           <span id="cacheSummary" class="cache-summary">Готово: 0 · Генерируется: 0 · Надо вперёд: 2</span>
           <span id="tracksBadge" class="pool-badge tracks-badge hidden" title="База треков"></span>
         </div>
+        <p id="pinnedGenreNote" class="pinned-genre-note" role="status" aria-live="polite"></p>
         <div id="cachePools" class="cache-pools"></div>
         <ol id="cacheReady" class="cache-ready"></ol>
-        <p id="cacheReadyEmpty" class="muted cache-empty">Готовых следующих треков пока нет.</p>
-        <div id="cacheGenerating" class="cache-gen hidden">
-          <div class="cache-gen-head">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            <span id="cacheGenTitle" class="cache-gen-title">Генерация…</span>
+        <p id="cacheReadyEmpty" class="muted cache-empty">Следующих готовых треков нет.</p>
+        <div id="cacheGenerating" class="cache-gen-list hidden"></div>
+        <div id="cachePlanned" class="cache-planned hidden" role="status" aria-live="polite">
+          <div class="cache-planned-head">
+            <span class="planned-tag">Ждёт слот генерации</span>
+            <span id="cachePlannedTitle" class="cache-planned-title"></span>
           </div>
-          <div id="cacheGenMeta" class="cache-gen-meta"></div>
-          <div class="progress-track"><div id="cacheGenBar" class="progress-fill"></div></div>
-          <div id="cacheGenProgress" class="cache-gen-progress"></div>
+          <div id="cachePlannedNote" class="cache-planned-note"></div>
         </div>
         <div class="recent-block">
           <div class="recent-head">
@@ -175,9 +175,21 @@
           </label>
         </div>
         <p class="hint">
-          Плавная склейка — кроссфейд в конце трека: следующий плавно вступает поверх затихающего.
-          0 — без склейки (обычный переход). Для инструменталов длиннее нежнее, для песен короче.
+          Кроссфейд: следующий трек стартует за N секунд до конца текущего, громкость переходит между ними.
+          0 — без наложения. По умолчанию 3 секунды. Кнопка «Следующий» запускает новый трек без наложения:
+          он 3 секунды набирает громкость.
         </p>
+
+        <div class="div-block">
+          <label class="check-field">
+            <input id="setResumePlayback" type="checkbox" checked>
+            <span>Продолжать воспроизведение после перезагрузки</span>
+          </label>
+          <p class="hint">
+            При включённом параметре плеер после обновления страницы или перезапуска сервера
+            продолжит трек с сохранённой секунды. При выключенном — начнёт с 0:00 после нажатия Play.
+          </p>
+        </div>
 
         <div class="div-block">
           <label class="check-field">
@@ -185,7 +197,8 @@
             <span>TURBO — обе видеокарты</span>
           </label>
           <p class="hint">
-            Каждый GPU генерирует свой трек; освободился — сразу следующий.
+            Каждая видеокарта генерирует отдельный трек. Основная берёт задачу первой;
+            вторая подключается, когда впереди нет готовых треков.
           </p>
         </div>
 
@@ -200,14 +213,14 @@
             <input id="setDivCooldown" type="range" min="0" max="4" step="1" value="2" aria-label="Cooldown жанра, треков">
           </label>
           <p class="hint">
-            Сколько треков жанр «остывает» после игры, прежде чем может повториться:
-            0 — без паузы, 2 — рекомендуемая пауза, 4 — длинные паузы между повторами.
+            Насколько сильно недавние жанры отодвигаются в выборе:
+            0 — без штрафа, 2 — значение по умолчанию, 4 — максимальный штраф.
           </p>
           <label class="check-field">
             <input id="setDivStrict" type="checkbox" checked>
-            <span>Строгий режим (жёсткие запреты повторов)</span>
+            <span>Строгий режим: запрет повтора жанра подряд</span>
           </label>
-          <p id="divDisabledNote" class="div-note hidden">Разнообразие выключено, чистый случайный выбор</p>
+          <p id="divDisabledNote" class="div-note hidden">Разнообразие выключено: случайный выбор без штрафов</p>
         </div>
 
         <div class="div-block storage-block">
@@ -223,24 +236,58 @@
           </label>
           <p class="storage-preview">Итоговый путь: <strong id="storagePreview">C:\ACE-Radio-Tracks</strong></p>
           <p class="hint">
-            Сюда сервер будет складывать готовые треки. Имя папки — одна папка в корне выбранного диска;
-            недопустимые символы Windows и «..» отрезаются автоматически. Смена диска применится сама,
-            через паузу после выбора.
+            Здесь сервер хранит готовые WAV. Укажите одну папку в корне выбранного диска:
+            запрещённые Windows символы и «..» удаляются. Новый диск применяется после короткой задержки;
+            готовые файлы переносятся.
           </p>
         </div>
 
         <p class="hint">
-          «Треков вперёд» — сколько готовых песен сервер держит в запасе. Генерация на бэкенде идёт
-          по одной (параллельность = 1), в TURBO — по одной на каждой карте; запас заранее сглаживает
-          паузы между треками.
+          «Треков вперёд» — размер запаса готовых и генерируемых треков после текущего:
+          без TURBO работает один GPU-воркер, с TURBO — по одному на каждой видеокарте.
+          Запас перекрывает время генерации и занимает диск.
         </p>
         <button id="generateBtn" class="primary-btn" type="button">Сгенерировать</button>
+      </details>
+
+      <details id="helpPanel" class="card settings-card help-card">
+        <summary>Справка: цели, жанры, очередь и плеер</summary>
+        <div class="help-body">
+          <h4>Цели и жанры</h4>
+          <p>
+            Цель задаёт настроение, энергию, BPM и языковой микс новых треков.
+            Карточка жанра справа ограничивает выбор одним жанром; «Все жанры»
+            разрешает цели выбирать жанр из её пула. При закреплённом жанре цель
+            продолжает задавать темп и язык, если язык не выбран вручную.
+          </p>
+          <ul>
+            <li><strong>Всё подряд</strong> — все 28 жанров; энергия меняется случайным шагом.</li>
+            <li><strong>Тренировка</strong> — pop, rock, house, dnb, hiphop, synthwave, metal, punk, techno, trance, dubstep; высокий темп.</li>
+            <li><strong>Фокус и работа</strong> — lofi, ambient, jazz, orchestral, indiefolk, classical, piano, blues, indiealt; спокойный темп, при «Все языки» около 70% инструментала.</li>
+            <li><strong>Вечер и релакс</strong> — lofi, jazz, indiefolk, ambient, pop, synthwave, reggae, blues, country, rnb, funkdisco, piano, classical, chanson, authorsong; спокойный темп.</li>
+            <li><strong>Дорога</strong> — rock, synthwave, pop, house, indiefolk, country, blues, indiealt, funkdisco; средний темп.</li>
+            <li><strong>Вечеринка</strong> — pop, house, dnb, hiphop, synthwave, funkdisco, latin, rnb, techno, trance; высокий темп, вокал ru/en.</li>
+            <li><strong>Сон</strong> — ambient, lofi, orchestral, jazz, classical, piano; медленный темп, инструментал.</li>
+          </ul>
+          <h4>Очередь и смена жанра</h4>
+          <ul>
+            <li>«Треков вперёд» — число готовых и генерируемых треков после текущего. Текущий трек в запас не входит.</li>
+            <li>Смена жанра не останавливает текущий трек, готовую очередь и уже идущую генерацию.</li>
+            <li>Новый трек закреплённого жанра запускается, когда освобождается слот: после окончания или пропуска текущего трека. До этого блок «Ждёт слот генерации» показывает время освобождения слота и треки, после которых новый встанет в очередь.</li>
+            <li>TURBO: основной GPU <code>pool-23765</code> берёт задачу первым; <code>pool-23766</code> подключается, только когда впереди нет готовых треков и основной занят.</li>
+          </ul>
+          <h4>Плеер</h4>
+          <ul>
+            <li>Кроссфейд по умолчанию 3 секунды: следующий трек вступает за 3 секунды до конца текущего. Кнопка «Следующий» без наложения: новый трек 3 секунды набирает громкость с нуля.</li>
+            <li>Позиция воспроизведения хранится в браузере. Параметр «Продолжать воспроизведение после перезагрузки» включает автозапуск после обновления страницы или перезапуска сервера. Если браузер блокирует звук без нажатия, трек продолжится с первого клика или клавиши.</li>
+          </ul>
+        </div>
       </details>
 
       <section class="history-block">
         <h3>Сегодня в эфире</h3>
         <div id="historyList" class="history-list"></div>
-        <p id="historyEmpty" class="muted">Пока пусто — первый трек уже генерируется.</p>
+        <p id="historyEmpty" class="muted">Пока пусто. Первый трек генерируется.</p>
       </section>
 
     </section>

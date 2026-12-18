@@ -10,13 +10,13 @@
 (function () {
   window.RADIO_PRESETS = {
     goals: [
-      { id: 'mix',     label: 'Всё',             icon: '🌐', desc: 'Микс всех жанров' },
-      { id: 'workout', label: 'Тренировка',      icon: '💪', desc: 'Энергия и драйв' },
-      { id: 'focus',   label: 'Фокус и работа',  icon: '🎧', desc: 'Спокойно, без отвлечений' },
-      { id: 'chill',   label: 'Вечер и релакс',  icon: '🌙', desc: 'Вечерний вайб' },
-      { id: 'drive',   label: 'Дорога',          icon: '🚗', desc: 'В ритме поездки' },
-      { id: 'party',   label: 'Вечеринка',       icon: '🪩', desc: 'Танцевать' },
-      { id: 'sleep',   label: 'Сон',             icon: '😴', desc: 'Тихие и спокойные треки' }
+  { id: 'mix',     label: 'Всё',             icon: '🌐', desc: 'Все 28 жанров' },
+  { id: 'workout', label: 'Тренировка',      icon: '💪', desc: 'Высокий темп' },
+  { id: 'focus',   label: 'Фокус и работа',  icon: '🎧', desc: 'Спокойный темп; чаще без вокала' },
+  { id: 'chill',   label: 'Вечер и релакс',  icon: '🌙', desc: 'Спокойный вечерний темп' },
+  { id: 'drive',   label: 'Дорога',          icon: '🚗', desc: 'Средний темп' },
+  { id: 'party',   label: 'Вечеринка',       icon: '🪩', desc: 'Танцевальная музыка' },
+  { id: 'sleep',   label: 'Сон',             icon: '😴', desc: 'Медленно, тихо, инструментал' }
     ],
     langs: [
       { id: 'all',           label: 'Всё' },

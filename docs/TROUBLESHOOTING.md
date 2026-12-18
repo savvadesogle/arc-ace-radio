@@ -333,7 +333,7 @@ Get-Process -Id <PID>
 **Симптом:** клик по волне/перемотка не работает, в консоли ошибки
 загрузки аудио, Network показывает 404 на аудиозапросе.
 
-**Контракт:** аудио всегда отдаётся как **`/audio/<id>.wav`** с
+**Контракт:** аудио всегда отдаётся как **`/audio/<id>.<ext>`** (`/audio/<id>.opus` для новых треков, `/audio/<id>.wav` для старых; легаси-`.wav`-URL находит и `.opus`) с
 поддержкой `Range` (частичная отдача, HTTP 206) — она нужна браузеру
 для перемотки и для WebAudio EQ. URL берётся из `audio_url` трека в
 state; руками формировать пути не надо.
@@ -342,13 +342,13 @@ state; руками формировать пути не надо.
 
 ```powershell
 # Ожидается 206 (диапазон), а не 404 и не 200 целиком:
-curl.exe -i -H "Range: bytes=0-1023" http://127.0.0.1:23800/audio/<id>.wav
+curl.exe -i -H "Range: bytes=0-1023" http://127.0.0.1:23800/audio/<id>.opus
 
 # Файл на диске (каталог — из state.storage.tracks_dir; дефолт
 # <ace-radio>/tracks, env TRACKS_DIR, settings.tracks_dir выше):
 Invoke-RestMethod http://127.0.0.1:23800/api/radio/state |
   Select-Object -ExpandProperty storage
-Get-Item "<tracks_dir>\<id>.wav"
+Get-Item "<tracks_dir>\<id>.opus"
 ```
 
 **Частые причины:**
@@ -369,11 +369,11 @@ Get-Item "<tracks_dir>\<id>.wav"
   а WAV при смене диска не мигрировали / смотрят не туда — сверить
   `state.storage.tracks_dir` и наличие файла именно там
   (`GET /api/presets` → `storage.drives[]` — список дисков).
-  Осиротевшие WAV в `tracks_dir` (`<12hex>.wav`, не известные
+  Осиротевшие файлы в `tracks_dir` (`<12hex>.opus`/`<12hex>.wav`, не известные
   `state_db`) при старте/переключении каталога восстанавливаются в
   `history` (`source="orphan-wav"`).
 - `<id>` подменён/искажён при ручном запросе (лишний `.wav.wav`,
-  путь от AceMusic вместо `/audio/<id>.wav` радио).
+  путь от AceMusic вместо `/audio/<id>.<ext>` радио).
 
 **Что делать:** брать URL из `audio_url` актуального state; если
 404 на треке из `ready`/`now_playing` — проверить наличие файла в

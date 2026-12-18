@@ -28,6 +28,7 @@ played*.json
 # состояние радио (server.py: STATE_DB_PATH и его временный файл при os.replace)
 state_db.json
 state_db.json.tmp
+state_db.backup-*.json
 # выходы генераторов: headless_generator.py (--out, по умолчанию gen-out, gen-out-smoke)
 gen-out/
 gen-out-*/

@@ -170,7 +170,7 @@ DEFAULT_SETTINGS = {
     "score_batch": 4,
     "cfg_scale": 1.0,
     "duration": 180,
-    "crossfade_sec": 6,
+    "crossfade_sec": 3,
     "diversity": {"enabled": True, "cooldown": 2, "strict": True},
 }
 

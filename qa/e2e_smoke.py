@@ -140,7 +140,7 @@ ALL_POINTS = [
     "state.cache is object",
     "state.pools is list",
     "state.storage is object",
-    "GET /audio/<id>.wav -> 200",
+    "GET /audio/<id>.<ext> -> 200",
     "GET /audio Range bytes=0-1023 -> 206",
     "POST /api/radio/mode (safe) -> 200",
 ]
@@ -311,11 +311,11 @@ def main(argv=None) -> int:
                 ready_track_url = (url if url.startswith("http")
                                    else base + "/" + url.lstrip("/"))
             elif track.get("id") is not None:
-                ready_track_url = f"{base}/audio/{track['id']}.wav"
+                ready_track_url = f"{base}/audio/{track['id']}.opus"
 
     # -------------------------------------------------------------- audio
     if not ready_track_url:
-        skip("GET /audio/<id>.wav -> 200", "no ready track in state")
+        skip("GET /audio/<id>.<ext> -> 200", "no ready track in state")
         skip("GET /audio Range bytes=0-1023 -> 206",
              "no ready track in state")
     else:
@@ -325,13 +325,13 @@ def main(argv=None) -> int:
             status, _h, body = http(opener, "GET", ready_track_url,
                                     timeout=REQ_TIMEOUT, read_limit=4096)
             if status == 200 and body:
-                ok("GET /audio/<id>.wav -> 200",
+                ok("GET /audio/<id>.<ext> -> 200",
                    f"{shown} HTTP 200, {len(body)}+ bytes read")
             else:
-                fail("GET /audio/<id>.wav -> 200",
+                fail("GET /audio/<id>.<ext> -> 200",
                      f"{shown} HTTP {status}, {len(body)} bytes read")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            fail("GET /audio/<id>.wav -> 200",
+            fail("GET /audio/<id>.<ext> -> 200",
                  f"{shown} request error: {exc!r}"[:200])
         try:
             status, hdrs, body = http(

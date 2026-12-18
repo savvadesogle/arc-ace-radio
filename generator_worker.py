@@ -209,6 +209,9 @@ def main():
                 "duration_sec": round(duration, 3),
                 "music_tokens": len(state.get("music_tokens") or []),
                 "wav_gain": gain,
+                # Concrete seed the pipeline resolved (it turns -1 into a random
+                # 32-bit value in validate_options -> session.options["seed"]).
+                "seed": (getattr(session, "options", None) or {}).get("seed"),
                 "metadata": session.last_metadata or {},
             })
         except Exception as error:

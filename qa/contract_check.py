@@ -568,7 +568,7 @@ def find_audio_url(base: str, now_playing, ready_items):
 
 def check_audio_range(opener, base: str, timeout: float, rep: Report,
                       now_playing, ready_items) -> None:
-    name = "GET /audio/<id>.wav honours Range (206)"
+    name = "GET /audio/<id>.<ext> honours Range (206)"
     url = find_audio_url(base, now_playing, ready_items)
     if not url:
         rep.skip(name, "no track id / audio_url in state yet")
@@ -725,7 +725,7 @@ def main(argv=None) -> int:
         rep.skip("GET /api/presets", reason)
         rep.skip("GET /api/radio/state", reason)
         rep.skip("static files over HTTP", reason)
-        rep.skip("GET /audio/<id>.wav Range", reason)
+        rep.skip("GET /audio/<id>.<ext> Range", reason)
         rep.skip("POST /api/radio/played {id}", reason)
         rep.skip("POST /api/radio/mode (safe defaults)", reason)
         rep.summary()
@@ -761,7 +761,7 @@ def main(argv=None) -> int:
     try:
         check_audio_range(opener, base, args.timeout, rep, now_playing, ready_items)
     except Exception as exc:
-        rep.fail("GET /audio/<id>.wav Range",
+        rep.fail("GET /audio/<id>.<ext> Range",
                  f"unexpected error: {scrub(repr(exc))[:200]}")
     try:
         check_played(opener, base, args.timeout, rep, now_playing,

@@ -22,10 +22,10 @@ flowchart LR
     end
 
     subgraph RadioServer["radio server.py (127.0.0.1:23800)<br/>stdlib ThreadingHTTPServer + продюсер"]
-        HTTP["HTTP-обработчик<br/>статика, /api/presets, /api/radio/state,<br/>POST /api/radio/mode, POST /api/radio/played,<br/>/audio/&lt;id&gt;.wav (Range), legacy прокси /api/ace/*"]
+        HTTP["HTTP-обработчик<br/>статика, /api/presets, /api/radio/state,<br/>POST /api/radio/mode, POST /api/radio/played,<br/>/audio/&lt;id&gt;.&lt;ext&gt; (Range), legacy прокси /api/ace/*"]
         Producer["Продюсер + Dispatcher ahead-of-playback<br/>claim без дублей по пулам<br/>buffer = сумма по пулам, добирает по played"]
         GEN["GeneratorManager (headless_generator.py)<br/>JSON-Lines stdin/stdout, по воркеру на GPU<br/>state_db.json (persistence)"]
-        Tracks[("settings.tracks_dir/&lt;id&gt;.wav<br/>дефолт &lt;ace-radio&gt;/tracks")]
+        Tracks[("settings.tracks_dir/&lt;id&gt;.opus<br/>дефолт &lt;ace-radio&gt;/tracks")]
     end
 
     subgraph NeuralDeep["NeuralDeep API (только для этого приложения)"]
@@ -44,7 +44,7 @@ flowchart LR
     end
 
     UI --> HTTP
-    Player -->|GET /audio/id.wav, Range| HTTP
+    Player -->|GET /audio/id.<ext>, Range| HTTP
     HTTP --> Producer
     Producer -->|идея: generate_idea()| ND
     Producer -->|JSON-Lines generate| GEN
@@ -114,10 +114,17 @@ preload-ит его во второй `<audio>`), а серверу в этот 
   повторных claim одного трека двумя пулами не бывает. В single-режиме
   claim возможен только у `pool-23765`; в TURBO — у любого свободного
   пула. Глубина очереди считается по сумме пулов: условие добора —
-  `len(ready) + (1 if generating else 0) >= buffer`, где счётчик
-  `generating`/claim-ов суммируется по пулам, а не держится на каждый
-  пул отдельно. Значение «buffer» — глубина ready-очереди, а не
-  множитель параллельности.
+  `max(0, len(ready) - 1) + generating + starting >= buffer`.
+  `ready[0]` — это `now_playing` (уже играет), он НЕ входит в запас
+  «вперёд»; счётчик `generating`/claim-ов суммируется по пулам, а не
+  держится на каждый пул отдельно. Значение «buffer» — глубина
+  ready-очереди впереди играющего трека, а не множитель параллельности.
+  В TURBO действует приоритет GPU: основной `pool-23765` всегда берёт
+  нужную задачу первым. Второй `pool-23766` может claim-ить только при
+  голоде очереди: `ahead_ready == 0` (впереди играющего нет готовых
+  треков), основной пул уже занят (`pool_busy` != null), и суммарный
+  `in_flight < buffer`. Поэтому один недостающий следующий трек
+  (`ready=[играет, следующий]`, buffer=2) всегда уходит на основной GPU.
 - Запас сглаживает джиттер: если один трек генерировался дольше
   обычного, очередь из 3+ готовых перекрывает паузу.
 - Если очередь пуста и идёт генерация, фронт показывает
@@ -166,9 +173,10 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 3. Сервер помечает трек сыгранным: уводит его из `now_playing` в
    `history`, продвигает следующий готовый трек в `now_playing`,
    атомарно пишет `state_db.json`.
-4. Продюсер видит, что сумма по пулам `len(ready) + (active
-   generating/claim по пулам pool-23765/pool-23766)` упала ниже `buffer`,
-   и Dispatcher claim-ит недостающую задачу ровно у одного свободного
+4. Продюсер видит, что сумма по пулам `max(0, len(ready) - 1) + (active
+   generating/claim по пулам pool-23765/pool-23766)` (треки впереди
+   играющего `ready[0]`) упала ниже `buffer`, и Dispatcher claim-ит
+   недостающую задачу ровно у одного свободного
    пула (без дублей: один трек — один claim — один пул). В single
    активен только `pool-23765`; при `turbo=true` claim может уйти
    в `pool-23766`.
@@ -202,8 +210,8 @@ preload-ит его во второй `<audio>`), а серверу в этот 
    сервер нормализует прогресс в `track.progress`. Таймаут трека —
    25 мин; transient-ошибка воркера → один retry, в TURBO — перенос
    задачи на второй пул.
-5. **WAV:** воркер пишет `music.wav` в `gen-out/<pool>/sessions/<session>/`;
-   сервер атомарно переносит его в `<settings.tracks_dir>/<id>.wav`
+5. **Публикация (Opus):** воркер пишет `music.wav` в `gen-out/<pool>/sessions/<session>/`;
+   сервер транскодирует его в Ogg Opus 256 kbps и атомарно публикует в `<settings.tracks_dir>/<id>.opus` (без ffmpeg — переносит WAV как есть)
    (дефолт `<ace-radio>/tracks`; см. storage в §9/§10) и просит воркер
    удалить сессию (`{"op":"discard","path":...}`).
 6. Трек из `generating` переходит в `ready`, добавляется в историю
@@ -280,7 +288,9 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 - `history` — сыгранные и **failed**-треки для блока «Сегодня в эфире»:
   UI сортирует свежие сверху по `played_at → started_at → created_at`
   и показывает `HH:MM` + длительность. Записи `failed` сохраняются,
-  осиротевшие WAV (`source="orphan-wav"`) тоже попадают в `history`.
+  осиротевшие треки с диска тоже попадают в `history`: при наличии сайдкара
+  `<tracks_dir>/<id>.json` запись восстанавливается целиком, без него —
+  заглушка с `source="orphan-wav"`.
 - `state_db.json` (в `.gitignore`) хранит `{mode, turbo, tracks_dir,
   ready, history}` и атомарно переписывается; при рестарте сервер
   восстанавливает режим/очередь/историю, а `turbo` **не**
@@ -292,7 +302,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 
 | Поле | Тип | Смысл |
 |---|---|---|
-| `id` | str/int | Идентификатор трека; имя файла `<settings.tracks_dir>/<id>.wav`, URL `/audio/<id>.wav` |
+| `id` | str/int | Идентификатор трека; имя файла `<settings.tracks_dir>/<id>.opus` (или `.wav`), URL `/audio/<id>.<ext>` |
 | `title` | string | Название песни |
 | `genre_id` | string | Id жанра из пресетов (см. раздел 7) |
 | `genre_label` | string | Человекочитаемое название жанра |
@@ -301,13 +311,16 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | `duration_sec` | number | Фактическая длительность готового трека |
 | `caption` | string | Английские теги стиля (показываются в панели «Слова») |
 | `lyrics` | string | Структурированный текст (`[Verse]`, `[Chorus]`…), `""` для инструментала |
-| `audio_url` | string \| null | URL файла, `/audio/<id>.wav`; `null` у записи из `state_db`, если WAV на диске не найден |
-| `audio_missing` | bool (опц.) | `true` — восстановленный ready без WAV: запись видна, но не играет |
+| `audio_url` | string \| null | URL файла, `/audio/<id>.<ext>`; `null` у записи из `state_db`, если аудиофайл на диске не найден |
+| `audio_missing` | bool (опц.) | `true` — аудиофайла нет на диске (ready после восстановления или played-запись истории после prune): запись видна, но не играет |
 | `status` | string | `ready` / `generating` / `played` / `failed` |
 | `requested_duration_sec` | number | Запрошенная длительность трека (минимум..540) |
 | `started_at` / `played_at` / `created_at` | ISO-строка | Времена трека; история сортируется по `played_at → started_at → created_at` |
 | `source` | string | `neuraldeep` / `fallback` / `orphan-wav` |
 | `pool_id` / `pool_port` | string / number | Пул (`pool-23765` / `pool-23766`), на котором трек генерировался |
+| `seed` | number | Фактически использованный seed (эхо воркера из `metadata`, иначе значение из payload) |
+| `finished_at` | ISO-строка | Время публикации готового аудио |
+| `generation` | object | Полный рецепт генерации: `options` (точный payload воркера: caption, lyrics, seed, sampler, steps, redo, score_batch, cfg_scale, duration, language, bpm, streaming/fixed_window/...), `idea` (source, model, language, duration_sec, bpm_hint, recent_titles), `pick` (genre_id, lang, vocal_gender, bpm, target_energy, pick_seq), `mode` (goal, lang, genre_id, buffer, settings на момент генерации), `worker` (pool_id, pool_port, generator), `result` (ace_id, session_id, samples, duration_sec, music_tokens, wav_gain, wav_bytes, metadata, attempts), `audio` (file, ext, format, opus_bitrate_kbps, bytes), `started_at`, `finished_at` |
 
 ### 5.3 Остальные endpoints
 
@@ -318,7 +331,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | `/api/radio/state` | GET | Состояние эфира (5.1); фронт опрашивает каждые 2 с |
 | `/api/radio/mode` | POST | Смена режима (4.2); тело — полный объект режима, ответ — state |
 | `/api/radio/played` | POST | `{id}` закончившегося эфирного трека (4.3); ответ — state |
-| `/audio/<id>.wav` | GET + `Range` | Готовый WAV с поддержкой частичной отдачи (206), нужен браузеру для перемотки/EQ |
+| `/audio/<id>.<ext>` | GET + `Range` | Готовый трек (Ogg Opus 256 kbps; `.wav` для старых) с частичной отдачей (206), нужен браузеру для перемотки/EQ |
 | `/api/ace/*` | GET/POST (allowlist) | **Legacy** прокси на HTTP AceMusic `pool-23765`; работает только если внешний AceMusic запущен, для генерации не используется |
 
 ## 6. Идеи и тексты: NeuralDeep и локальный fallback
@@ -372,7 +385,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Настройка | Значение по умолчанию | Смысл |
 |---|---|---|
 | Сид (`seed`) | `-1` (случайный) | Seed генерации воркера |
-| Треков вперёд (`buffer`) | 2 на сервере (UI: 1–5) | Глубина ready-очереди, сумма по пулам: `len(ready) + active generating/claim (pool-23765+pool-23766) >= buffer`. Claim без дублей — один трек у одного пула (см. §4.1/§4.3) |
+| Треков вперёд (`buffer`) | 2 на сервере (UI: 1–5) | Глубина ready-очереди ВПЕРЕДИ играющего (`ready[0]` = `now_playing` не считается), сумма по пулам: `max(0, len(ready) - 1) + active generating/claim (pool-23765+pool-23766) >= buffer`. Claim без дублей — один трек у одного пула (см. §4.1/§4.3) |
 | Солвер DiT (`sampler`) | `ab3` — **lowercase** allowlist | Только `ab3`, `midpoint`, `euler16`, `euler`, `euler50` (иначе `ab3`). Регистр важен |
 | Guidance (`cfg_scale`) | `1.0` | Классификатор-фри гайданс; воркер получает `cfg_scale=1.0` (и `concurrency=1`) |
 | Шаги DiT (`steps`) | канонические по сэмплеру | `ab3=15`, `midpoint/euler16/euler=16`, `euler50=50` |
@@ -408,7 +421,7 @@ Payload в headless-воркер формируется из этих настр
 | `test_neuraldeep.py` | Смок-тесты neuraldeep: `python test_neuraldeep.py` (offline fallback), `--live` — реальные вызовы API |
 | `state_db.json` | Персистентность (`mode`, `turbo`, `tracks_dir`, `ready`, `history`), атомарная запись; в `.gitignore` |
 | `.env` | Секреты приложения (ключ NeuralDeep). Во фронт, логи и статику не попадает |
-| `settings.tracks_dir` (дефолт `<ace-radio>/tracks`, env `TRACKS_DIR`) | Готовые WAV треков: `<tracks_dir>/<id>.wav`, отдаются как `/audio/<id>.wav` |
+| `settings.tracks_dir` (дефолт `<ace-radio>/tracks`, env `TRACKS_DIR`) | Готовые треки: `<tracks_dir>/<id>.opus` (Ogg Opus 256 kbps, `TRACK_OPUS_BITRATE`) или `.wav` (legacy/без ffmpeg), отдаются как `/audio/<id>.<ext>` |
 | `gen-out/<pool>/` | Рабочие каталоги воркеров (`sessions/<id>/music.wav`, `logs/lm.log`, `logs/audio.log`); в `.gitignore` |
 | `ops/start-radio.ps1` | Лаунчер: сервер радио + env `ACE_PYTHON`/`ACE_MODELS`/`RADIO_GENERATOR=headless`/`RADIO_TURBO_DEFAULT`; `acemusic.exe` не запускает |
 | `ops/stop-radio.ps1` | Остановка сервера радио (проверка владельца порта) + добивание оставшихся `generator_worker.py`; `-StopAceMusic` — опционально для legacy AceMusic |
@@ -462,9 +475,9 @@ TURBO (`GGML=0` + `xpu:1`). Перепутанные Vulkan/XPU индексы =
 
 ## 10. Ротация и чистка каталога трэков (`tracks_dir`)
 
-- Каждый готовый трек — один файл `<settings.tracks_dir>/<id>.wav`
+- Каждый готовый трек — один файл `<settings.tracks_dir>/<id>.opus` (`.wav` при `TRACK_AUDIO_FORMAT=wav`)
   (дефолт `<ace-radio>/tracks`, env `TRACKS_DIR`); имя файла и
-  `audio_url` (`/audio/<id>.wav`) производны от `id` трека.
+  `audio_url` (`/audio/<id>.<ext>`) производны от `id` трека; расширение — фактическое на диске.
 - Смена `tracks_drive`/`tracks_dir` = миграция: сервер переносит
   существующие WAV в новый каталог (копия + проверка размера + удаление
   оригинала); `state.storage` показывает актуальный каталог,
@@ -476,15 +489,19 @@ TURBO (`GGML=0` + `xpu:1`). Перепутанные Vulkan/XPU индексы =
 - Ротация — задача продюсера/сервера: при `played > ~30` или
   `файлов > ~30` (`MAX_PLAYED_KEPT`/`MAX_FILES_KEPT`) старые played WAV
   удаляются с диска, а их записи в `history` сохраняются с
-  `audio_url=null` (в истории cap `HISTORY_KEEP=60` записей). Файл
-  текущего/готового трека не удаляется.
+  `audio_url=null` + `audio_missing=true` (в ответе cap `HISTORY_KEEP=60`
+  записей). Сайдкары метаданных `<id>.json` при этом НЕ удаляются.
+  Файл текущего/готового трека не удаляется.
 - **Персистентность и восстановление:** `state_db.json` (атомарная
   запись `tmp + os.replace`, в `.gitignore`) хранит `{mode, turbo,
   tracks_dir, ready, history}`. При старте сервер восстанавливает
   режим/настройки, `ready` и `history`; ready-запись без WAV на диске
   остаётся, но помечается `audio_url=null` + `audio_missing=true`.
-  Осиротевшие WAV (`<12hex>.wav` в `tracks_dir`, не известные
-  `state_db`) восстанавливаются в `history` (`source="orphan-wav"`).
+  Осиротевшие файлы (`<12hex>.opus`/`<12hex>.wav` в `tracks_dir`, не известные
+  `state_db`) восстанавливаются в `history` (`source="orphan-wav"`), а
+  сайдкары `<12hex>.json` возвращают полную запись (заголовок, caption,
+  `generation`, статус), даже если аудио уже удалено prune-политикой.
+  `audio_missing=true` ставится всем played-записям без файла на диске.
   `turbo` из БД молча **не** восстанавливается: действует
   `RADIO_TURBO_DEFAULT` (лаунчер `-Turbo`), при расхождении — лог.
 - Ручная чистка допустима только для треков вне удерживаемого окна;
