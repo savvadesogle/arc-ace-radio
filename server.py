@@ -581,8 +581,8 @@ def storage_presets():
 #   A770 UUID ...8500 = Vulkan0 = xpu:1 (monitor)    -> pool1 23766: GGML=0 + xpu:1 (radio-owned, spawn only when turbo=true)
 SECONDARY_PORT = ACE_POOLS[1]["port"] if len(ACE_POOLS) > 1 else 23766
 ACE_EXE = os.environ.get("ACE_EXE", r"C:\Users\uuk\AppData\Local\ACE Music\acemusic.exe")
-ACE_PYTHON = os.environ.get("ACE_PYTHON", r"C:\Users\uuk\AppData\Local\acemusic\runtime\a9634a96ac687336a642f5d33aedf04282a51513e6a69f04025cf95a94bad9b2\venv\Scripts\python.exe")
-ACE_MODELS = os.environ.get("ACE_MODELS", r"C:\Users\uuk\.local\share\acemusic\models")
+ACE_PYTHON = os.environ.get("ACE_PYTHON", os.path.join(BASE_DIR, ".venv", "Scripts", "python.exe"))
+ACE_MODELS = os.environ.get("ACE_MODELS", r"T:\models\acemusic")
 # Flash precision the worker loads the models with (options.flash_precision:
 # BF16/8-bit/4-bit/FP8/MXFP8); empty leaves the runtime default. Pinned in the
 # track's generation recipe so a silent change in a runtime update stays visible.

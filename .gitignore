@@ -45,3 +45,6 @@ qa/__pycache__/
 *.tmp
 # снимок отчёта QA-зонда артефактов (генерируется заново, машинно-локальный)
 qa/audio_artifact_probe*.json
+
+# venv воркера радио (ACE_PYTHON по умолчанию) — окружение не коммитим, только requirements.txt
+.venv/

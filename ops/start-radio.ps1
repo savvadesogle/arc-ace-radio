@@ -78,8 +78,8 @@ $ServerPy     = Join-Path $AceRadioDir 'server.py'
 $WorkerScript = Join-Path $AceRadioDir 'generator_worker.py'
 $LogDir       = Join-Path $PSScriptRoot 'logs'
 
-$DefaultAcePython = 'C:\Users\uuk\AppData\Local\acemusic\runtime\a9634a96ac687336a642f5d33aedf04282a51513e6a69f04025cf95a94bad9b2\venv\Scripts\python.exe'
-$DefaultModelsDir = 'C:\Users\uuk\.local\share\acemusic\models'
+$DefaultAcePython = Join-Path $AceRadioDir '.venv\Scripts\python.exe'
+$DefaultModelsDir = 'T:\models\acemusic'
 
 $AcePython = if ($env:ACE_PYTHON -and $env:ACE_PYTHON.Trim()) { $env:ACE_PYTHON.Trim() } else { $DefaultAcePython }
 $ModelsDir = if ($env:ACE_MODELS -and $env:ACE_MODELS.Trim()) { $env:ACE_MODELS.Trim() } else { $DefaultModelsDir }
