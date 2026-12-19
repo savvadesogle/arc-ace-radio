@@ -55,6 +55,9 @@ CAPTION_VOCAL_MIN_CHARS = 220
 CAPTION_VOCAL_MAX_CHARS = 380
 CAPTION_REWRITE_TIMEOUT = float(os.environ.get("NEURALDEEP_CAPTION_REWRITE_TIMEOUT", "20"))
 CAPTION_REWRITE_MIN_GAIN = 10  # chars of out-of-range distance an off-target rewrite must recover
+LYRICS_ATTEMPTS = 2            # vocal idea: first answer + one retry when the lyrics are unusable
+MIN_LYRICS_CHARS = 60          # shorter than this is a stub, not a singable text
+MAX_TOKENS_CEILING = 16000     # cap for the retry budget after a truncated answer
 
 
 def _caption_out_of_range(caption: str) -> int:
@@ -324,7 +327,8 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
                lang: str, vocal_gender: str | None,
                duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
                recent_titles=None,
-               max_attempts: int | None = None, timeout: float | None = None) -> dict:
+               max_attempts: int | None = None, timeout: float | None = None,
+               max_tokens: int | None = None) -> dict:
     attempts = max(1, int(max_attempts or MAX_ATTEMPTS))
     request_timeout = TIMEOUT if timeout is None else float(timeout)
     body = {
@@ -338,7 +342,7 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
                 caption_rewrite=caption_rewrite, recent_titles=recent_titles)},
         ],
         "temperature": 0.85,
-        "max_tokens": _max_tokens_for_duration(duration_sec),
+        "max_tokens": max_tokens or _max_tokens_for_duration(duration_sec),
     }
     data = json.dumps(body).encode("utf-8")
     last_error: Exception | None = None
@@ -437,7 +441,37 @@ def _parse_response(payload: dict) -> dict:
     lyrics = str(obj.get("lyrics") or "").strip().replace("\\r\\n", "\n").replace("\\n", "\n")
     if not title or not caption:
         raise NeuralDeepError("NeuralDeep response missing title/caption")
-    return {"title": title, "caption": caption, "lyrics": lyrics}
+    finish_reason = str(payload["choices"][0].get("finish_reason") or "").lower()
+    return {"title": title, "caption": caption, "lyrics": lyrics,
+            "truncated": finish_reason == "length"}
+
+
+def _lyrics_problem(lyrics: str, lang: str) -> str | None:
+    """Why `lyrics` cannot be sung in `lang`, or None when usable.
+
+    A vocal idea that comes back without (or with the wrong language) lyrics
+    reaches the pipeline as an empty text, and the track is rendered
+    instrumental/wordless instead of sung in the requested language.
+    """
+    if lang == "instrumental":
+        return None
+    text = (lyrics or "").strip()
+    if not text:
+        return "empty"
+    if len(text) < MIN_LYRICS_CHARS:
+        return f"too short ({len(text)} chars)"
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return "no letters"
+    if lang == "ru":
+        cyrillic = sum(1 for ch in letters if "\u0400" <= ch <= "\u04ff")
+        if cyrillic * 2 < len(letters):
+            return f"not Russian ({cyrillic}/{len(letters)} Cyrillic letters)"
+    elif lang == "en":
+        latin = sum(1 for ch in letters if ch.isascii())
+        if latin * 2 < len(letters):
+            return f"not English ({latin}/{len(letters)} Latin letters)"
+    return None
 
 
 # --------------------------------------------------------------------------- fallback
@@ -745,12 +779,30 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
     if not api_key:
         return generate_fallback(**fallback_kwargs)
     try:
-        parsed = _call_chat(
-            api_key, goal_id=goal_id, goal_label=goal_label,
-            genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
-            duration_sec=duration_sec, bpm_hint=bpm_hint,
-            recent_titles=recent_titles,
-        )
+        parsed = None
+        max_tokens = None
+        for attempt in range(1, LYRICS_ATTEMPTS + 1):
+            try:
+                candidate = _call_chat(
+                    api_key, goal_id=goal_id, goal_label=goal_label,
+                    genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
+                    duration_sec=duration_sec, bpm_hint=bpm_hint,
+                    recent_titles=recent_titles, max_tokens=max_tokens,
+                )
+            except NeuralDeepError:
+                return generate_fallback(**fallback_kwargs)
+            problem = _lyrics_problem(candidate["lyrics"], lang)
+            if problem is None:
+                parsed = candidate
+                break
+            log.warning("NeuralDeep lyrics unusable for lang=%s (%s), attempt %d/%d",
+                        lang, problem, attempt, LYRICS_ATTEMPTS)
+            if candidate.get("truncated"):
+                # Cut off by the token budget: give the retry room for the lyrics.
+                budget = max_tokens or _max_tokens_for_duration(duration_sec)
+                max_tokens = min(budget * 2, MAX_TOKENS_CEILING)
+        if parsed is None:
+            return generate_fallback(**fallback_kwargs)
     except NeuralDeepError:
         return generate_fallback(**fallback_kwargs)
     caption = _ensure_vocal_tag(parsed["caption"], lang, vocal_gender)

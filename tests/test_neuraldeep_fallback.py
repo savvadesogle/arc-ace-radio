@@ -215,6 +215,109 @@ class TestNeuralDeepFallback(TestCase):
         self.assertNotIn(FAKE_KEY, str(cm.exception))
         self.assertNotIn(FAKE_KEY, repr(cm.exception))
 
+    # -- 7) vocal ideas: unusable lyrics are retried, then vocal fallback ----
+    def _use_chat(self, *responses):
+        """Patch _call_chat with canned replies; returns the recorded kwargs.
+
+        Each reply is a dict ({title, caption, lyrics, truncated}) or an
+        exception to raise; the last reply repeats for any further call.
+        """
+        calls = []
+
+        def fake_call(api_key, **kwargs):
+            calls.append(kwargs)
+            reply = responses[min(len(calls) - 1, len(responses) - 1)]
+            if isinstance(reply, Exception):
+                raise reply
+            return dict(reply)
+
+        patcher = mock.patch.object(neuraldeep, "_call_chat", fake_call)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        key_patcher = mock.patch.object(neuraldeep, "load_key", lambda: FAKE_KEY)
+        key_patcher.start()
+        self.addCleanup(key_patcher.stop)
+        return calls
+
+    def _no_caption_rewrite(self):
+        # Keep stub captions out of the 220..380 rewrite branch so only the
+        # lyrics retry is exercised.
+        return mock.patch.multiple(neuraldeep, CAPTION_VOCAL_MIN_CHARS=10,
+                                   CAPTION_VOCAL_MAX_CHARS=10000)
+
+    def test_lyrics_problem_helper(self):
+        good_ru = "[Verse]\nСвет ложится тихо на стол\nДень течёт спокойно и тепло\n" * 2
+        latin_only = "Only English lyrics here, nothing Cyrillic at all in this text so it must be rejected " * 2
+        cyrillic_only = "Только русские слова в этом тексте, и ни одного латинского слова здесь нет вовсе " * 2
+        self.assertIsNone(neuraldeep._lyrics_problem("", "instrumental"))
+        self.assertEqual(neuraldeep._lyrics_problem("", "ru"), "empty")
+        self.assertEqual(neuraldeep._lyrics_problem("   \n ", "en"), "empty")
+        self.assertTrue(neuraldeep._lyrics_problem("коротко", "ru").startswith("too short"))
+        self.assertTrue(neuraldeep._lyrics_problem(latin_only, "ru").startswith("not Russian"))
+        self.assertTrue(neuraldeep._lyrics_problem(cyrillic_only, "en").startswith("not English"))
+        self.assertIsNone(neuraldeep._lyrics_problem(good_ru, "ru"))
+
+    def test_empty_lyrics_are_retried_and_used(self):
+        good_lyrics = ("[Verse]\nСвет ложится тихо на стол\n"
+                       "День течёт спокойно и тепло\n"
+                       "Мысли ровною струёй\n"
+                       "За окном шумит листвой\n")
+        caption = "lo-fi, female Russian vocals, calm"
+        calls = self._use_chat(
+            {"title": "Тихая лампа", "caption": caption, "lyrics": "", "truncated": False},
+            {"title": "Тихая лампа", "caption": caption, "lyrics": good_lyrics, "truncated": False},
+        )
+        with self._no_caption_rewrite():
+            result = self._generate(lang="ru")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result["source"], "neuraldeep")
+        self.assertEqual(result["lyrics"], good_lyrics)
+
+    def test_unusable_lyrics_fall_back_to_target_language_template(self):
+        caption = "lo-fi, female Russian vocals, calm"
+        calls = self._use_chat(
+            {"title": "X", "caption": caption, "lyrics": "", "truncated": False})
+        with self._no_caption_rewrite():
+            result = self._generate(lang="ru")
+        self.assertEqual(len(calls), neuraldeep.LYRICS_ATTEMPTS)
+        self.assertEqual(result["source"], "fallback")
+        self.assertEqual(result["language"], "ru")
+        self.assertIsNotNone(CYRILLIC.search(result["lyrics"]))
+
+    def test_wrong_language_lyrics_fall_back(self):
+        latin = "only english words in a russian song request " * 4
+        caption = "lo-fi, female Russian vocals, calm"
+        calls = self._use_chat(
+            {"title": "X", "caption": caption, "lyrics": latin, "truncated": False})
+        with self._no_caption_rewrite():
+            result = self._generate(lang="ru")
+        self.assertEqual(len(calls), neuraldeep.LYRICS_ATTEMPTS)
+        self.assertEqual(result["source"], "fallback")
+        self.assertIsNotNone(CYRILLIC.search(result["lyrics"]))
+
+    def test_truncated_reply_retries_with_larger_budget(self):
+        good_lyrics = "[Verse]\nТихий свет на столе и тёплый чай в тишине\n" * 3
+        caption = "lo-fi, female Russian vocals, calm"
+        calls = self._use_chat(
+            {"title": "Тихий свет", "caption": caption, "lyrics": "", "truncated": True},
+            {"title": "Тихий свет", "caption": caption, "lyrics": good_lyrics, "truncated": False},
+        )
+        with self._no_caption_rewrite():
+            result = self._generate(lang="ru", duration_sec=180)
+        self.assertEqual(result["source"], "neuraldeep")
+        self.assertIsNone(calls[0]["max_tokens"])
+        self.assertEqual(calls[1]["max_tokens"],
+                         neuraldeep._max_tokens_for_duration(180) * 2)
+
+    def test_instrumental_does_not_require_or_retry_lyrics(self):
+        caption = "lo-fi, instrumental, no vocals"
+        calls = self._use_chat(
+            {"title": "Quiet Loop", "caption": caption, "lyrics": "", "truncated": False})
+        result = self._generate(lang="instrumental", vocal_gender=None)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["source"], "neuraldeep")
+        self.assertEqual(result["lyrics"], "")
+
 
 if __name__ == "__main__":
     main(verbosity=2)
