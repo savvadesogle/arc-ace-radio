@@ -522,6 +522,33 @@ body {
 @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.72); } }
 .cache-gen-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cache-gen-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+/* Управление генерацией в «Кэше эфира»: пауза и остановка. */
+.gen-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.gen-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12.5px; padding: 6px 13px; line-height: 1.1;
+  background: var(--panel-2);
+}
+.gen-btn-icon { font-size: 12px; line-height: 1; }
+.gen-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gen-btn.is-active {
+  color: var(--accent); border-color: var(--accent);
+  background: var(--accent-dim); box-shadow: var(--accent-glow);
+}
+.gen-btn-stop:not(:disabled):hover { color: #ff9c9c; border-color: rgba(255, 120, 120, .55); }
+.gen-btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.gen-state-badge {
+  margin-left: auto; font-size: 12px; font-weight: 600;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  color: var(--muted); background: var(--panel-2); white-space: nowrap;
+}
+.gen-state-badge.is-live { color: var(--accent); border-color: rgba(34, 255, 136, .5); }
+.gen-state-badge.is-paused {
+  color: #ffd45e; border-color: rgba(255, 212, 94, .45);
+  background: rgba(255, 212, 94, .08);
+}
+.cache-card.is-gen-paused { border-color: rgba(255, 212, 94, .35); }
+
 /* Акценты инструментов трека/генерации в «Кэше эфира»: отдельной строкой,
    с переносом — длинный список не должен обрезаться многоточием .cache-meta. */
 .cache-meta.cache-instr,

@@ -28,6 +28,106 @@ class GeneratorError(RuntimeError):
         self.transient = bool(transient)
 
 
+class GenerationCancelled(GeneratorError):
+    """Generation was cancelled by the user (radio «Стоп»); never retried."""
+
+    def __init__(self, message="generation cancelled"):
+        super().__init__(message, transient=False)
+
+
+def _tree_pids(root_pid):
+    """root_pid и все его потомки (Windows: CreateToolhelp32Snapshot; иначе сам pid)."""
+    try:
+        root = int(root_pid)
+    except Exception:
+        return []
+    if root <= 0:
+        return []
+    if os.name != "nt":
+        return [root]
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_void_p),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        snapshot = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+        if not snapshot or int(snapshot) == -1:
+            return [root]
+        children = {}
+        try:
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+            ok = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+            while ok:
+                pid = int(entry.th32ProcessID)
+                ppid = int(entry.th32ParentProcessID)
+                if pid and pid != ppid:
+                    children.setdefault(ppid, []).append(pid)
+                ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(snapshot)
+        out, stack, seen = [], [root], set()
+        while stack:
+            pid = stack.pop()
+            if pid in seen:
+                continue
+            seen.add(pid)
+            out.append(pid)
+            stack.extend(children.get(pid, ()))
+        return out or [root]
+    except Exception:
+        return [root]
+
+
+def _suspend_pid(pid, suspend=True):
+    """Заморозить (suspend=True) или разморозить один процесс. Не падает."""
+    try:
+        pid = int(pid)
+    except Exception:
+        return False
+    if pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel32.OpenProcess(0x0800, False, pid)  # PROCESS_SUSPEND_RESUME
+            if not handle:
+                return False
+            try:
+                ntdll = ctypes.WinDLL("ntdll")
+                fn = ntdll.NtSuspendProcess if suspend else ntdll.NtResumeProcess
+                fn.argtypes = [wintypes.HANDLE]
+                fn.restype = ctypes.c_ulong
+                return int(fn(handle)) == 0
+            finally:
+                kernel32.CloseHandle(handle)
+        import signal
+        os.kill(pid, signal.SIGSTOP if suspend else signal.SIGCONT)
+        return True
+    except Exception:
+        return False
+
+
 def _kill_tree(proc_id):
     if not proc_id:
         return
@@ -69,6 +169,12 @@ class PoolWorker:
         self.last_error = None
         self._binding_checked = False
         self._generation = 0
+        # Пауза/отмена активной генерации (radio «Пауза» / «Стоп»).
+        self._ctl_lock = threading.Lock()
+        self._suspended_pids = []
+        self._pause_started = None
+        self._paused_total = 0.0
+        self._cancel_requested = False
 
     # ---------------------------------------------------------------- status
     def is_alive(self):
@@ -338,16 +444,71 @@ class PoolWorker:
             else:
                 self.log(f"[gen] {self.pool_id} audio binding ok: {audio_line}")
 
+    # ------------------------------------------------------- pause / cancel
+    def suspend(self):
+        """Пауза активной генерации: заморозить дерево процессов воркера.
+
+        Безопасно вызывать, пока generate() крутится в другом потоке: метод
+        берёт только _ctl_lock. Пока пауза включена, дедлайн generate() не тикает.
+        """
+        with self._ctl_lock:
+            proc = self.proc
+            if proc is None or proc.poll() is not None:
+                return False
+            if self._pause_started is None:
+                self._pause_started = time.time()
+            pids = _tree_pids(proc.pid)
+            for pid in pids:
+                _suspend_pid(pid, True)
+            self._suspended_pids = pids
+            return True
+
+    def resume(self):
+        """Снять паузу: разморозить то же дерево процессов и вернуть дедлайн."""
+        with self._ctl_lock:
+            pids = self._suspended_pids or []
+            self._suspended_pids = []
+            for pid in reversed(pids):
+                _suspend_pid(pid, False)
+            if self._pause_started is not None:
+                self._paused_total += max(0.0, time.time() - self._pause_started)
+                self._pause_started = None
+            return True
+
+    def request_cancel(self):
+        """Попросить generate() прервать текущий job (kill дерева воркера)."""
+        with self._ctl_lock:
+            self._cancel_requested = True
+        return True
+
+    def is_suspended(self):
+        return self._pause_started is not None
+
     # ---------------------------------------------------------------- generate
     def generate(self, job_id, payload, progress_cb=None, timeout=1800, start_timeout=180):
         """Run one generation job on this GPU; returns the worker's `done` message."""
         with self.lock:
+            self._cancel_requested = False
             self._start_locked(timeout=start_timeout)
             self._send_locked({"op": "generate", "job": str(job_id), "options": dict(payload or {})})
-            deadline = time.time() + max(1, timeout)
+            started = time.time()
+            paused_base = self._paused_total
             metadata = {}
             while True:
-                remaining = deadline - time.time()
+                if self._cancel_requested:
+                    self._cancel_requested = False
+                    if self._pause_started is not None:
+                        self.resume()
+                    tail = self.log_tail()
+                    self._kill_locked()
+                    raise GenerationCancelled(
+                        "generation cancelled by user" + (f" | {tail}" if tail else ""))
+                # Пауза не съедает дедлайн: время, проведённое замороженным, вычитаем.
+                now = time.time()
+                paused_ts = self._pause_started
+                paused_now = (now - paused_ts) if paused_ts is not None else 0.0
+                elapsed = (now - started) - (self._paused_total - paused_base) - paused_now
+                remaining = max(1, timeout) - elapsed
                 if remaining <= 0:
                     tail = self.log_tail()
                     self._kill_locked()
@@ -470,6 +631,27 @@ class GeneratorManager:
             self.worker(pool).stop()
         except Exception:
             pass
+
+    def suspend(self, pool):
+        """Пауза активной генерации на пуле (заморозить процесс-воркер)."""
+        try:
+            return self.worker(pool).suspend()
+        except Exception:
+            return False
+
+    def resume(self, pool):
+        """Снять паузу на пуле (разморозить процесс-воркер)."""
+        try:
+            return self.worker(pool).resume()
+        except Exception:
+            return False
+
+    def request_cancel(self, pool):
+        """Попросить воркер пула прервать текущий job (kill процесса)."""
+        try:
+            return self.worker(pool).request_cancel()
+        except Exception:
+            return False
 
     def stop_all(self):
         with self._lock:

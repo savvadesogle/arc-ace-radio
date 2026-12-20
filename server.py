@@ -4,7 +4,9 @@
 Stdlib only. Serves the static front (index.html / app.js / styles.css /
 presets.js), exposes the frozen radio contract (/api/presets,
 /api/radio/state, /api/radio/mode, /api/radio/played, POST /api/radio/generate
-— manual one-shot generation beyond `buffer`, /audio/<id>.<ext>),
+— manual one-shot generation beyond `buffer`, POST /api/radio/generation/pause +
+/api/radio/generation/stop — pause/suspend or cancel active generation,
+/audio/<id>.<ext>),
 proxies /api/ace/* to the local AceMusic backend, and runs a background
 producer thread that pre-generates tracks on the GPU (AceMusic on
 127.0.0.1:23765) keeping `buffer` finished WAVs ready.
@@ -940,7 +942,8 @@ def _log(msg):
 # Headless per-GPU generator manager (no acemusic.exe serve in the critical path).
 sys.path.insert(0, BASE_DIR)
 try:
-    from headless_generator import GeneratorManager, GeneratorError as _GeneratorError  # noqa: E402
+    from headless_generator import (GeneratorManager, GeneratorError as _GeneratorError,  # noqa: E402
+                                    GenerationCancelled)
     GEN = GeneratorManager(
         BASE_DIR, ACE_PYTHON, ACE_MODELS, os.path.join(BASE_DIR, "generator_worker.py"), log_fn=_log,
     )
@@ -1586,6 +1589,10 @@ class RadioState:
         self.pool_busy = {p["id"]: None for p in ACE_POOLS}  # pool_id -> track_id
         self._starting = 0       # pools claimed but track not yet published
         self.extra_generations = 0  # manual «Сгенерировать» slots beyond buffer (pending)
+        # Управление генерацией: пауза (активные заморожены, новые не стартуют)
+        # и эпоха отмены для ручного «Стоп».
+        self.generation_paused = False
+        self._cancel_epoch = 0
         self.history = []      # played (and failed) tracks, newest last
         self._sidecars_backfilled = False
         try:
@@ -1624,6 +1631,9 @@ class RadioState:
         the secondary process on boot."""
         if not isinstance(db, dict):
             return
+        # Пауза генерации переживает рестарт сервера (как и выбор треков dir).
+        if db.get("generation_paused") is True:
+            self.generation_paused = True
         mode = db.get("mode") if isinstance(db.get("mode"), dict) else {}
         if mode.get("goal") in P.GOAL_BY_ID:
             self.mode["goal"] = mode["goal"]
@@ -1707,6 +1717,7 @@ class RadioState:
                     "settings": copy.deepcopy(self.mode.get("settings") or {}),
                 },
                 "turbo": bool(self.mode.get("turbo", False)),
+                "generation_paused": bool(getattr(self, "generation_paused", False)),
                 "tracks_dir": get_tracks_dir(),
                 "ready": copy.deepcopy(self.ready),
                 "history": copy.deepcopy(self.history[-HISTORY_KEEP:]),
@@ -1774,6 +1785,7 @@ class RadioState:
             pool_busy_copy = dict(self.pool_busy)
             starting_count = self._starting
             pending_extra = max(0, int(getattr(self, "extra_generations", 0) or 0))
+            gen_paused = bool(getattr(self, "generation_paused", False))
             gen_ids = set(self.generating_by_id.keys())
 
         def _copy(obj):
@@ -1825,6 +1837,7 @@ class RadioState:
                 "buffer_target": buf_target,
                 "starting_count": starting_count,
                 "extra_generations": pending_extra,
+                "generation_paused": gen_paused,
                 "pools_secondary_status": sec_status,
             },
             "pools": pools_out,
@@ -1877,6 +1890,47 @@ class RadioState:
         with self.lock:
             return max(0, int(getattr(self, "extra_generations", 0) or 0))
 
+    def is_generation_paused(self):
+        with self.lock:
+            return bool(getattr(self, "generation_paused", False))
+
+    def set_generation_paused(self, paused):
+        """Пауза генерации: активные заморожены, новые не стартуют даже при
+        пустой очереди. Флаг переживает рестарт (state_db)."""
+        with self.lock:
+            self.generation_paused = bool(paused)
+            self._save_db_locked()
+        self.wake_all()
+
+    def cancel_epoch(self):
+        """Номер эпохи отмены: растёт на каждый ручной «Стоп»."""
+        with self.lock:
+            return int(getattr(self, "_cancel_epoch", 0) or 0)
+
+    def request_stop_generation(self):
+        """Стоп активной генерации: эпоха для планировщика идеи + cancel воркеров."""
+        with self.lock:
+            self._cancel_epoch = int(getattr(self, "_cancel_epoch", 0) or 0) + 1
+            return self._cancel_epoch
+
+    def cancel_generating(self, track):
+        """Убрать остановленную пользователем генерацию из state.
+
+        В историю («failed») не пишем: это ручная отмена, а не сбой. Слот пула
+        освобождается, чтобы продюсер мог взять другой трек.
+        """
+        tid = track.get("id") if isinstance(track, dict) else track
+        with self.lock:
+            self.generating_by_id.pop(tid, None)
+            for pid, cur in list(self.pool_busy.items()):
+                if cur == tid:
+                    self.pool_busy[pid] = None
+            if self.generating is not None and self.generating.get("id") == tid:
+                self.generating = self.generating_by_id.get(
+                    self.pool_busy.get(ACE_POOLS[0]["id"])) or (
+                    next(iter(self.generating_by_id.values()), None))
+        self.wake_all()
+
     def is_turbo(self):
         with self.lock:
             return bool(self.mode.get("turbo", False))
@@ -1899,6 +1953,8 @@ class RadioState:
         alternates between GPUs.
         """
         with self.lock:
+            if getattr(self, "generation_paused", False):
+                return False
             if self.pool_busy.get(pool_id) is not None:
                 return False
             try:
@@ -2235,7 +2291,7 @@ def _normalize_progress(raw):
     return {"stage": stage, "current": current, "total": total, "label": label}
 
 
-def generate_one_track(mode, track=None, pool=None, pick=None):
+def generate_one_track(mode, track=None, pool=None, pick=None, cancel_check=None):
     """Generate a single track end-to-end, mutating/returning `track`.
 
     The producer passes a provisional dict it already published as
@@ -2276,6 +2332,9 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         recent_titles=recent_titles,
         instruments=settings.get("instruments") or [],
     )
+    # Ручной «Стоп» мог прийти, пока планировщик идей был в работе.
+    if cancel_check is not None and cancel_check():
+        raise GenerationCancelled("generation cancelled during planning")
     caption = (idea.get("caption") or "").strip()
     if pick_bpm:
         _bpm_int = int(pick_bpm)
@@ -2405,6 +2464,8 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
     result = None
     last_exc = None
     for attempt in range(2):
+        if cancel_check is not None and cancel_check():
+            raise GenerationCancelled("generation cancelled before worker start")
         try:
             result = GEN.generate(pool, track_id, payload, progress_cb=_on_progress,
                                   timeout=TRACK_TIMEOUT_SEC)
@@ -2574,6 +2635,7 @@ def _make_pick(mode):
 
 def _run_one_on_pool(pool, mode):
     prov = None
+    epoch0 = STATE.cancel_epoch()
     try:
         pick = _make_pick(mode)
         with STATE.lock:
@@ -2601,9 +2663,18 @@ def _run_one_on_pool(pool, mode):
         if g:
             prov["genre_label"] = g.get("label", prov["genre_id"]) or prov["genre_id"]
         STATE.set_generating(prov, pool_id=pool.get("id"))
-        finished = generate_one_track(mode, prov, pool=pool, pick=pick)
+        finished = generate_one_track(
+            mode, prov, pool=pool, pick=pick,
+            cancel_check=lambda: STATE.cancel_epoch() != epoch0,
+        )
         STATE.finish_generating(finished)
         return finished
+    except GenerationCancelled as e:
+        # Ручной «Стоп»: воркер убит, трек-заглушку убираем (не в историю).
+        if prov is not None:
+            STATE.cancel_generating(prov)
+            _log(f"gen cancelled id={prov.get('id')} pool={pool.get('id')} ({_safe_error_text(e)[:100]})")
+        return None
     except Exception as e:
         if prov is not None:
             prov["status"] = "failed"
@@ -2629,6 +2700,12 @@ def pool_worker(pool):
         try:
             is_primary = pool.get("id") == ACE_POOLS[0]["id"]
             active = STATE.is_turbo() or is_primary
+            # Пауза генерации: ничего не начинаем (и не запускаем воркер) —
+            # даже когда очередь опустела и «надо вперёд».
+            if STATE.is_generation_paused():
+                STATE.wait_pool(pool.get("id"), timeout=1.0)
+                STATE.clear_pool(pool.get("id"))
+                continue
             if not active:
                 STATE.wait_pool(pool.get("id"), timeout=1.0)
                 STATE.clear_pool(pool.get("id"))
@@ -2655,8 +2732,10 @@ def pool_worker(pool):
                 _backoff = min(10.0, _backoff * 1.5 if _backoff else 2.0)
                 continue
             _backoff = 2.0
-            if STATE.ahead_plus_generating() >= (STATE.buffer_target() +
-                                                  STATE.pending_extra_generations()):
+            # Ручной слот «Сгенерировать» даёт право взять трек сверх buffer,
+            # даже если очередь уже переполнена (ahead > buffer): решает claim.
+            if STATE.pending_extra_generations() <= 0 and \
+                    STATE.ahead_plus_generating() >= STATE.buffer_target():
                 STATE.wait_pool(pool.get("id"), timeout=1.0)
                 STATE.clear_pool(pool.get("id"))
                 continue
@@ -2698,6 +2777,49 @@ def start_all_workers():
         t.start()
         threads.append(t)
     return threads
+
+
+# ---------------------------------------------------- generation control --
+def _apply_generation_pause(paused):
+    """Заморозить/разморозить активные генерации на всех пулах.
+
+    Трогаем только воркеры, у которых сейчас есть трек в работе: заморозка
+    простаивающего процесса подвесила бы следующий job до таймаута.
+    """
+    for p in ACE_POOLS:
+        try:
+            worker = GEN.worker(p)
+        except Exception:
+            continue
+        if paused:
+            try:
+                cur = STATE.pool_current_track_id(p.get("id"))
+            except Exception:
+                cur = None
+            if cur and cur != "__starting__":
+                try:
+                    worker.suspend()
+                except Exception:
+                    pass
+        else:
+            try:
+                if worker.is_suspended():
+                    worker.resume()
+            except Exception:
+                pass
+
+
+def _stop_active_generations():
+    """Ручной «Стоп»: эпоха отмены (для планировщика идеи) + cancel воркеров."""
+    try:
+        STATE.request_stop_generation()
+    except Exception:
+        pass
+    for p in ACE_POOLS:
+        try:
+            GEN.worker(p).request_cancel()
+        except Exception:
+            pass
 
 
 # -------------------------------------------------------------- HTTP handler --
@@ -2885,6 +3007,27 @@ class Handler(BaseHTTPRequestHandler):
             count = _as_int(payload.get("count")) if isinstance(payload, dict) else None
             STATE.request_extra_generation(count or 1)
             STATE.wake_all()
+            self._send_json(STATE.snapshot())
+        elif path == "/api/radio/generation/pause":
+            # Пауза генерации: активные заморожены (suspend процесса-воркера),
+            # новые не стартуют, даже если очередь опустела. {paused: true|false}.
+            payload, err = self._read_json_body()
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
+            want = payload.get("paused") if isinstance(payload, dict) else None
+            paused = True if want is None else bool(want)
+            STATE.set_generation_paused(paused)
+            _apply_generation_pause(paused)
+            self._send_json(STATE.snapshot())
+        elif path == "/api/radio/generation/stop":
+            # Ручной «Стоп»: прервать активную генерацию сейчас (kill воркера,
+            # трек-заглушка убирается из state, в историю не пишется).
+            payload, err = self._read_json_body()
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
+            _stop_active_generations()
             self._send_json(STATE.snapshot())
         elif path.startswith("/api/ace/"):
             self._proxy(path, parsed.query)

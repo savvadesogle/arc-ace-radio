@@ -95,6 +95,15 @@
         </div>
         <p id="pinnedGenreNote" class="pinned-genre-note" role="status" aria-live="polite"></p>
         <div id="cachePools" class="cache-pools"></div>
+        <div id="genControls" class="gen-controls" role="group" aria-label="Управление генерацией">
+          <button id="genPauseBtn" class="ghost-btn gen-btn" type="button" aria-pressed="false">
+            <span class="gen-btn-icon" aria-hidden="true">⏸</span><span class="gen-btn-label">Пауза генерации</span>
+          </button>
+          <button id="genStopBtn" class="ghost-btn gen-btn gen-btn-stop" type="button" disabled>
+            <span class="gen-btn-icon" aria-hidden="true">⏹</span><span class="gen-btn-label">Остановить генерацию</span>
+          </button>
+          <span id="genStateBadge" class="gen-state-badge hidden" role="status" aria-live="polite"></span>
+        </div>
         <ol id="cacheReady" class="cache-ready"></ol>
         <p id="cacheReadyEmpty" class="muted cache-empty">Следующих готовых треков нет.</p>
         <div id="cacheGenerating" class="cache-gen-list hidden"></div>

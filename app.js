@@ -115,6 +115,9 @@ var els = {
   cacheSummary: $('cacheSummary'),
   tracksBadge: $('tracksBadge'),
   cachePools: $('cachePools'),
+  genPauseBtn: $('genPauseBtn'),
+  genStopBtn: $('genStopBtn'),
+  genStateBadge: $('genStateBadge'),
   cacheReady: $('cacheReady'),
   cacheReadyEmpty: $('cacheReadyEmpty'),
   cacheGenerating: $('cacheGenerating'),
@@ -143,6 +146,7 @@ var state = {
   instrumentsSel: [],
   instrumentsDirty: false,
   instrumentsSynced: false,   // сервер уже присылал mode.settings.instruments
+  genStopping: false,         // идёт запрос «Остановить генерацию»
   lastServerInstrumentsKey: undefined,
   mode: null,              // {goal, lang, genre_id, buffer, settings}
   nowPlaying: null,        // track | null (с сервера)
@@ -1863,6 +1867,74 @@ function renderRecentChips() {
   });
 }
 
+// Пауза генерации: сервер замораживает активный воркер и не запускает новые
+// треки, даже если очередь опустела (флаг в state.cache.generation_paused).
+function isGenerationPaused() {
+  return !!(state.cache && state.cache.generation_paused);
+}
+
+function setGenBtnText(btn, icon, label) {
+  if (!btn) return;
+  var ic = btn.querySelector ? btn.querySelector('.gen-btn-icon') : null;
+  var lb = btn.querySelector ? btn.querySelector('.gen-btn-label') : null;
+  if (ic && lb) { ic.textContent = icon; lb.textContent = label; }
+  else btn.textContent = icon + ' ' + label;
+}
+
+function renderGenerationControls() {
+  var paused = isGenerationPaused();
+  var counts = cacheCounts();
+  var active = (counts.generating || 0) > 0;
+  var stopping = !!state.genStopping;
+  if (els.genPauseBtn) {
+    els.genPauseBtn.classList.toggle('is-active', paused);
+    els.genPauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    setGenBtnText(els.genPauseBtn, paused ? '▶' : '⏸',
+      paused ? 'Продолжить генерацию' : 'Пауза генерации');
+    els.genPauseBtn.title = paused
+      ? 'Снять паузу: замороженная генерация продолжится, новые треки снова будут создаваться'
+      : 'Заморозить активную генерацию и не начинать новые, даже если очередь опустеет';
+  }
+  if (els.genStopBtn) {
+    setGenBtnText(els.genStopBtn, stopping ? '…' : '⏹',
+      stopping ? 'Останавливаю…' : 'Остановить генерацию');
+    els.genStopBtn.disabled = !active || stopping;
+    els.genStopBtn.title = active
+      ? 'Прервать текущую генерацию: воркер останавливается, трек не сохраняется'
+      : 'Сейчас ничего не генерируется';
+  }
+  if (els.genStateBadge) {
+    var text = '';
+    if (paused) {
+      text = active ? '⏸ Пауза: активная генерация заморожена'
+        : '⏸ Пауза — новые треки не генерируются';
+    } else if (active) {
+      text = '● Идёт генерация';
+    }
+    els.genStateBadge.textContent = text;
+    els.genStateBadge.classList.toggle('hidden', !text);
+    els.genStateBadge.classList.toggle('is-paused', paused);
+    els.genStateBadge.classList.toggle('is-live', !paused && active);
+  }
+  var card = document.getElementById('cachePanel');
+  if (card) card.classList.toggle('is-gen-paused', paused);
+}
+
+function postGenerationControl(path, body) {
+  var seq = ++state.reqSeq;
+  return apiPost(path, body || {}).then(function (s) {
+    if (s && seq >= state.lastAppliedSeq) {
+      state.lastAppliedSeq = seq;
+      applyServerState(s);
+      ensurePlaybackTrack();
+    }
+    pollState();
+  }).catch(function () {
+    setServerOk(false);
+    pollState();
+  });
+}
+
 function renderCachePanel() {
   var counts = cacheCounts();
   if (els.cacheSummary) {
@@ -1870,6 +1942,7 @@ function renderCachePanel() {
       'Готово: ' + counts.ready + ' · Генерируется: ' + counts.generating +
       ' · Надо вперёд: ' + counts.buffer;
   }
+  renderGenerationControls();
   renderPoolBadges();
   renderTracksBadge();
   renderCacheReadyList();
@@ -3503,6 +3576,30 @@ els.generateBtn.addEventListener('click', function () {
     .then(restore)
     .catch(restore);
 });
+
+if (els.genPauseBtn) {
+  els.genPauseBtn.addEventListener('click', function () {
+    // toggle: пауза = заморозить активный воркер + не запускать новые треки.
+    var next = !isGenerationPaused();
+    // Оптимистично показываем новое состояние; сервер подтвердит в ответе.
+    if (!state.cache || typeof state.cache !== 'object') state.cache = {};
+    state.cache.generation_paused = next;
+    renderGenerationControls();
+    postGenerationControl('/api/radio/generation/pause', { paused: next });
+  });
+}
+
+if (els.genStopBtn) {
+  els.genStopBtn.addEventListener('click', function () {
+    if (state.genStopping) return;
+    state.genStopping = true;
+    renderGenerationControls();
+    postGenerationControl('/api/radio/generation/stop', {}).then(function () {
+      state.genStopping = false;
+      renderGenerationControls();
+    });
+  });
+}
 
 if (els.setTurbo) {
   els.setTurbo.addEventListener('change', function () {
