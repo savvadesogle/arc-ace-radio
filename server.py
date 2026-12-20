@@ -3,7 +3,8 @@
 
 Stdlib only. Serves the static front (index.html / app.js / styles.css /
 presets.js), exposes the frozen radio contract (/api/presets,
-/api/radio/state, /api/radio/mode, /api/radio/played, /audio/<id>.<ext>),
+/api/radio/state, /api/radio/mode, /api/radio/played, POST /api/radio/generate
+— manual one-shot generation beyond `buffer`, /audio/<id>.<ext>),
 proxies /api/ace/* to the local AceMusic backend, and runs a background
 producer thread that pre-generates tracks on the GPU (AceMusic on
 127.0.0.1:23765) keeping `buffer` finished WAVs ready.
@@ -1562,6 +1563,12 @@ def record_pick_legacy(state, genre, lang, gender):
 
 # -------------------------------------------------------------------- state --
 
+# Manual «Сгенерировать»: how many one-shot extra slots (beyond `buffer`) may
+# be queued at once. Each POST /api/radio/generate adds one; the slot is
+# consumed when a worker claims it in RadioState.try_claim_pool_start.
+EXTRA_GEN_LIMIT = 5
+
+
 class RadioState:
     def __init__(self):
         self.lock = threading.Lock()
@@ -1578,6 +1585,7 @@ class RadioState:
         self.generating_by_id = {}  # track_id -> track (turbo: one per pool)
         self.pool_busy = {p["id"]: None for p in ACE_POOLS}  # pool_id -> track_id
         self._starting = 0       # pools claimed but track not yet published
+        self.extra_generations = 0  # manual «Сгенерировать» slots beyond buffer (pending)
         self.history = []      # played (and failed) tracks, newest last
         self._sidecars_backfilled = False
         try:
@@ -1765,6 +1773,7 @@ class RadioState:
                 gen_tracks_ref[0] if gen_tracks_ref else None)
             pool_busy_copy = dict(self.pool_busy)
             starting_count = self._starting
+            pending_extra = max(0, int(getattr(self, "extra_generations", 0) or 0))
             gen_ids = set(self.generating_by_id.keys())
 
         def _copy(obj):
@@ -1815,6 +1824,7 @@ class RadioState:
                 "generating_count": len(gen_tracks_ref),
                 "buffer_target": buf_target,
                 "starting_count": starting_count,
+                "extra_generations": pending_extra,
                 "pools_secondary_status": sec_status,
             },
             "pools": pools_out,
@@ -1844,6 +1854,28 @@ class RadioState:
                 return max(0, int(self.mode.get("buffer", 3)))
             except Exception:
                 return 3
+
+    def request_extra_generation(self, count=1):
+        """Manual «Сгенерировать»: запросить N треков сверх buffer.
+
+        Счётчик ожидающих ручных слотов; слот забирается в
+        try_claim_pool_start, когда очередь уже заполнена (in_flight >= buffer).
+        Пока в очереди есть свободные буферные слоты, ручные не тратятся.
+        """
+        with self.lock:
+            try:
+                n = int(count)
+            except Exception:
+                n = 1
+            if n < 1:
+                n = 1
+            pend = int(getattr(self, "extra_generations", 0) or 0)
+            self.extra_generations = min(EXTRA_GEN_LIMIT, max(0, pend) + n)
+            return self.extra_generations
+
+    def pending_extra_generations(self):
+        with self.lock:
+            return max(0, int(getattr(self, "extra_generations", 0) or 0))
 
     def is_turbo(self):
         with self.lock:
@@ -1877,8 +1909,12 @@ class RadioState:
                 else (1 if self.generating else 0)
             ahead_ready = max(0, len(self.ready) - 1)  # ready[0] = now_playing
             in_flight = ahead_ready + gen_n + self._starting
+            extra = max(0, int(getattr(self, "extra_generations", 0) or 0))
             if in_flight >= target:
-                return False
+                # Очередь заполнена: слот выдаём только по ручному запросу
+                # «Сгенерировать» и расходуем один такой запрос.
+                if extra <= 0:
+                    return False
             primary_id = ACE_POOLS[0].get("id") if ACE_POOLS else None
             if pool_id != primary_id:
                 if not bool(self.mode.get("turbo", False)):
@@ -1889,6 +1925,8 @@ class RadioState:
                 # secondary helps only when primary is already occupied.
                 if ahead_ready != 0 or not primary_busy:
                     return False
+            if extra > 0 and in_flight >= target:
+                self.extra_generations = extra - 1
             self._starting += 1
             self.pool_busy[pool_id] = "__starting__"
             return True
@@ -2617,7 +2655,8 @@ def pool_worker(pool):
                 _backoff = min(10.0, _backoff * 1.5 if _backoff else 2.0)
                 continue
             _backoff = 2.0
-            if STATE.ahead_plus_generating() >= STATE.buffer_target():
+            if STATE.ahead_plus_generating() >= (STATE.buffer_target() +
+                                                  STATE.pending_extra_generations()):
                 STATE.wait_pool(pool.get("id"), timeout=1.0)
                 STATE.clear_pool(pool.get("id"))
                 continue
@@ -2834,6 +2873,17 @@ class Handler(BaseHTTPRequestHandler):
             tid = payload.get("id") or payload.get("track_id")
             if tid:
                 STATE.mark_played(str(tid))
+            STATE.wake_all()
+            self._send_json(STATE.snapshot())
+        elif path == "/api/radio/generate":
+            # Ручное «Сгенерировать»: один трек сверх buffer, даже если очередь
+            # уже заполнена (слот расходуется в try_claim_pool_start).
+            payload, err = self._read_json_body()
+            if err:
+                self._send_json({"error": "bad request body"}, err)
+                return
+            count = _as_int(payload.get("count")) if isinstance(payload, dict) else None
+            STATE.request_extra_generation(count or 1)
             STATE.wake_all()
             self._send_json(STATE.snapshot())
         elif path.startswith("/api/ace/"):

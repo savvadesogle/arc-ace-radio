@@ -3447,11 +3447,21 @@ els.bufPlus.addEventListener('click', function () {
 els.generateBtn.addEventListener('click', function () {
   els.generateBtn.disabled = true;
   els.generateBtn.textContent = 'Отправлено на сервер…';
-  postMode(null).then(function () {
+  var done = false;
+  var restore = function () {
+    if (done) return;
+    done = true;
     els.generateBtn.disabled = false;
     els.generateBtn.textContent = 'Сгенерировать';
     pollState();
-  });
+  };
+  // Сначала отправляем текущие настройки (как раньше), затем просим сервер
+  // сделать ещё один трек сверх очереди: ручная кнопка работает и при
+  // заполненном буфере (POST /api/radio/generate расходует один слот).
+  postMode(null)
+    .then(function () { return apiPost('/api/radio/generate', {}); })
+    .then(restore)
+    .catch(restore);
 });
 
 if (els.setTurbo) {
