@@ -12,6 +12,8 @@ var POLL_MS = 2000;
 var STORE_KEY = 'neuroRadio.favorites.v1';
 var EQ_STORE_KEY = 'neuroRadio.eq.v1';
 var PLAYBACK_POS_KEY = 'neuroRadio.playbackPos.v1';
+var RESUME_MAX_AGE_MS = 60 * 60 * 1000;   // чекпоинт старше 1 ч не восстанавливаем
+var RESUME_MIN_TAIL_SEC = 30;   // чекпоинт ближе 30 с к концу трека считаем недействительным
 var RESUME_SETTING_KEY = 'neuroRadio.resumePlayback.v1';
 var pendingResume = null;   // {id, time} — позиция для восстановления после reload
 var pendingAutoplay = false;
@@ -55,6 +57,11 @@ var els = {
   banner: $('serverBanner'),
   goalPills: $('goalPills'),
   langPills: $('langPills'),
+  instrumentsBlock: $('instrumentsBlock'),
+  instrumentsPanel: $('instrumentsPanel'),
+  instrumentsCount: $('instrumentsCount'),
+  instrumentsLimitLabel: $('instrumentsLimitLabel'),
+  instrumentsClear: $('instrumentsClear'),
   playBtn: $('playBtn'),
   playIcon: $('playIcon'),
   trackGenreLine: $('trackGenreLine'),
@@ -131,6 +138,11 @@ var els = {
 
 var state = {
   presets: window.RADIO_PRESETS || { goals: [], langs: [], genres: [] },
+  // Акценты инструментов: выбор живёт в state.instrumentsSel (TRUE для UI),
+  // сервер — источник истины (синхронизация в syncInstrumentsFromServer).
+  instrumentsSel: [],
+  instrumentsDirty: false,
+  lastServerInstrumentsKey: undefined,
   mode: null,              // {goal, lang, genre_id, buffer, settings}
   nowPlaying: null,        // track | null (с сервера)
   ready: [],
@@ -163,6 +175,8 @@ var state = {
   replaying: false,
   playedSent: {},          // защита от дублей POST /played по одному id
   advancing: false,        // guard от двойного skip/advance
+  reqSeq: 0,               // счётчик запросов состояния (защита от гонки ответов)
+  lastAppliedSeq: 0,       // seq последнего применённого состояния
   eqOn: true,
   eqPreset: 'flat',
   eqGains: EQ_PRESETS.flat.slice(),
@@ -176,7 +190,7 @@ var state = {
 var crossfade = {
   active: false, paused: false,
   fromTrack: null, toTrack: null,
-  durSec: 0, progress: 0, startCtx: 0, token: 0, timer: null,
+  durSec: 0, progress: 0, startCtx: 0, startedAt: 0, token: 0, timer: null,
   doneFromId: null, useGraph: false,
   lastSwapId: null, lastSwapFromId: null
 };
@@ -231,6 +245,7 @@ function cancelCrossfade(resetNext) {
   crossfade.toTrack = null;
   crossfade.durSec = 0;
   crossfade.progress = 0;
+  crossfade.startedAt = 0;
   crossfade.useGraph = false;
   crossfade.doneFromId = null;
   crossfade.lastSwapId = null;
@@ -330,6 +345,16 @@ function trackLine(t) {
   if (t.bpm) parts.push(t.bpm + ' BPM');
   var dur = t.duration_sec || 0;
   if (dur) parts.push(fmtTime(dur));
+  // Сохранённые акценты инструментов трека (id из палитры), если сервер их прислал.
+  var instrIds = (t.idea && Array.isArray(t.idea.instruments)) ? t.idea.instruments : [];
+  var instrNames = [];
+  instrIds.forEach(function (id) {
+    var key = String(id == null ? '' : id);
+    if (!key) return;
+    var label = instrumentLabelById(key) || key;
+    if (instrNames.indexOf(label) < 0) instrNames.push(label);
+  });
+  if (instrNames.length) parts.push('инструменты: ' + instrNames.join(', '));
   return parts.join(' · ');
 }
 
@@ -414,7 +439,8 @@ function markServerDown() {
       time: Number(els.player.currentTime) || 0,
       playing: true,
       replaying: !!(state.replaying && state.replayTrack &&
-        String(state.replayTrack.id) === String(id))
+        String(state.replayTrack.id) === String(id)),
+      at: Date.now()
     };
   }
 }
@@ -438,6 +464,7 @@ function restorePlaybackAfterLoad() {
   if (!resumePlaybackEnabled()) return false;
   var cp = readPlaybackCheckpoint();
   if (!cp || !cp.playing) return false;
+  if (!checkpointIsFresh(cp)) return false;
   if (cp.replaying) {
     var tr = findTrackById(cp.id);
     if (!tr || !tr.audio_url) return false;
@@ -457,6 +484,7 @@ function restorePlaybackAfterLoad() {
 
 function recoverAfterReconnect(cp) {
   if (!resumePlaybackEnabled() || !cp || !cp.playing) return;
+  if (!checkpointIsFresh(cp)) return;
   var src = els.player.getAttribute('src');
   if (cp.replaying) {
     var replayStillOk = state.replaying && state.replayTrack &&
@@ -504,6 +532,20 @@ function refreshPresetsFromServer() {
         renderLangPills();
         renderGenreCards();
       }
+      if (data && (Array.isArray(data.instruments) || Array.isArray(data.instrument_groups) ||
+          typeof data.instrument_limit === 'number')) {
+        state.presets.instruments = (Array.isArray(data.instruments) && data.instruments.length)
+          ? data.instruments : (state.presets.instruments || []);
+        state.presets.instrument_groups = (Array.isArray(data.instrument_groups) && data.instrument_groups.length)
+          ? data.instrument_groups : (state.presets.instrument_groups || []);
+        state.presets.instrument_limit = (typeof data.instrument_limit === 'number' && data.instrument_limit > 0)
+          ? data.instrument_limit : (state.presets.instrument_limit || 4);
+        // Пресеты могли прийти позже state — приводим локальный выбор к известным id.
+        if (!state.instrumentsDirty) {
+          state.instrumentsSel = normalizeInstrumentIds(state.instrumentsSel);
+        }
+      }
+      renderInstruments();
     })
     .catch(function () { /* фолбэк из presets.js уже на месте */ });
 }
@@ -528,6 +570,8 @@ function applyServerState(s) {
   if (srvStorage && typeof srvStorage === 'object') state.storage = srvStorage;
 
   syncModeUi();
+  syncInstrumentsFromServer();
+  renderInstruments();
   renderPlayerHead();
   renderNextLabel();
   renderGenNotice();
@@ -540,8 +584,12 @@ function applyServerState(s) {
 /* ============================ Опрос состояния ============================ */
 
 function pollState() {
+  var seq = ++state.reqSeq;
   return apiGet('/api/radio/state')
     .then(function (s) {
+      // Устаревший ответ поллинга не должен перетирать более свежее состояние.
+      if (seq < state.lastAppliedSeq) return;
+      state.lastAppliedSeq = seq;
       var wasDown = serverWasDown;
       serverWasDown = false;
       // Сервер ответил — локальные ошибки рендера/плеера не должны рисовать баннер «не отвечает».
@@ -557,6 +605,7 @@ function pollState() {
       }
     })
     .catch(function () {
+      if (seq < state.lastAppliedSeq) return;
       setServerOk(false);
     });
 }
@@ -654,6 +703,8 @@ function currentModeFromUi() {
       duration: readDurationFromUi(),
       crossfade_sec: readCrossfadeFromUi(),
       diversity: readDiversityFromUi(),
+      // Акценты инструментов: id из палитры (до instrument_limit), сервер — источник истины.
+      instruments: state.instrumentsSel.slice(),
       tracks_drive: storageUi.drive,
       tracks_dir: storageUi.tracks_dir
     }
@@ -666,6 +717,9 @@ function postMode(partial) {
     Object.keys(partial).forEach(function (k) { mode[k] = partial[k]; });
   }
   // dirty НЕ снимаем здесь: снимает только syncModeUi, когда сервер подтвердил значения.
+  // seq берём в момент запроса: из двух перекрывающихся POST ответ более старого
+  // не должен перетереть более свежий снимок.
+  var modeSeq = ++state.reqSeq;
   return apiPost('/api/radio/mode', mode)
     .then(function (s) {
       try {
@@ -673,9 +727,12 @@ function postMode(partial) {
           var wasDown = serverWasDown;
           serverWasDown = false;
           setServerOk(true);
-          applyServerState(s);
-          afterStateApplied(wasDown);
-          ensurePlaybackTrack();
+          if (modeSeq >= state.lastAppliedSeq) {
+            state.lastAppliedSeq = modeSeq;
+            applyServerState(s);
+            afterStateApplied(wasDown);
+            ensurePlaybackTrack();
+          }
         } else {
           setServerOk(true);
           pollState();
@@ -1126,6 +1183,211 @@ function syncModeUi() {
   }
   updateDiversityUiState();
   syncStorageFromServer();
+}
+
+/* ============================ Акценты инструментов ============================ */
+
+var lastInstrumentsSig = null;
+var instrumentsLimitTimer = null;
+
+function instrumentDefs() {
+  var p = state.presets || {};
+  return Array.isArray(p.instruments) ? p.instruments : [];
+}
+
+function instrumentGroups() {
+  var p = state.presets || {};
+  if (Array.isArray(p.instrument_groups) && p.instrument_groups.length) return p.instrument_groups;
+  // Группы не пришли, но инструменты есть — показываем одним списком.
+  if (instrumentDefs().length) return [{ id: '__all', label: 'Инструменты' }];
+  return [];
+}
+
+function instrumentLimit() {
+  var n = parseInt(state.presets && state.presets.instrument_limit, 10);
+  if (isNaN(n) || n < 1) n = 4;
+  return n;
+}
+
+function hasInstrumentsData() {
+  return instrumentDefs().length > 0;
+}
+
+function instrumentLabelById(id) {
+  var defs = instrumentDefs();
+  for (var i = 0; i < defs.length; i++) {
+    if (defs[i] && defs[i].id === id) return defs[i].label || id;
+  }
+  return null;
+}
+
+// Оставляет только известные id (если палитра уже пришла), без дублей и не больше лимита.
+function normalizeInstrumentIds(list) {
+  var defs = instrumentDefs();
+  var limit = instrumentLimit();
+  var known = {};
+  for (var i = 0; i < defs.length; i++) {
+    if (defs[i] && defs[i].id) known[defs[i].id] = true;
+  }
+  var src = Array.isArray(list) ? list : [];
+  var out = [];
+  for (var j = 0; j < src.length; j++) {
+    var id = String(src[j] == null ? '' : src[j]);
+    if (!id) continue;
+    if (defs.length && !known[id]) continue;
+    if (out.indexOf(id) >= 0) continue;
+    if (out.length >= limit) break;
+    out.push(id);
+  }
+  return out;
+}
+
+// Сервер — источник истины; локальный выбор (dirty) не затираем до подтверждения.
+function syncInstrumentsFromServer() {
+  var settings = (state.mode && state.mode.settings) || {};
+  var srv = normalizeInstrumentIds(settings.instruments);
+  var srvKey = srv.join(',');
+  if (state.instrumentsDirty) {
+    if (srvKey === state.instrumentsSel.join(',')) {
+      state.instrumentsDirty = false;
+      state.lastServerInstrumentsKey = srvKey;
+    }
+    return;
+  }
+  if (state.lastServerInstrumentsKey !== srvKey) {
+    state.lastServerInstrumentsKey = srvKey;
+    state.instrumentsSel = srv;
+  }
+}
+
+function instrumentsSignature() {
+  var defs = instrumentDefs();
+  var groups = instrumentGroups();
+  var parts = [String(instrumentLimit())];
+  groups.forEach(function (g) { parts.push('g:' + g.id + ':' + (g.label || '')); });
+  defs.forEach(function (d) {
+    if (!d || !d.id) return;
+    parts.push('i:' + d.id + ':' + (d.label || '') + ':' + (d.group || ''));
+  });
+  return parts.join('|');
+}
+
+function renderInstruments() {
+  if (!els.instrumentsBlock || !els.instrumentsPanel) return;
+  var limit = instrumentLimit();
+  if (els.instrumentsLimitLabel) els.instrumentsLimitLabel.textContent = String(limit);
+  if (!hasInstrumentsData()) {
+    els.instrumentsBlock.classList.add('hidden');
+    if (lastInstrumentsSig !== null) {
+      els.instrumentsPanel.innerHTML = '';
+      lastInstrumentsSig = null;
+    }
+    if (els.instrumentsCount) els.instrumentsCount.textContent = 'Выбрано 0 из ' + limit;
+    if (els.instrumentsClear) els.instrumentsClear.disabled = true;
+    return;
+  }
+  els.instrumentsBlock.classList.remove('hidden');
+  var sig = instrumentsSignature();
+  if (sig !== lastInstrumentsSig) {
+    lastInstrumentsSig = sig;
+    buildInstrumentsPanel();
+  }
+  paintInstruments();
+}
+
+function buildInstrumentsPanel() {
+  els.instrumentsPanel.innerHTML = '';
+  var defs = instrumentDefs();
+  var groups = instrumentGroups();
+  var byGroup = {};
+  groups.forEach(function (g) { if (g && g.id) byGroup[g.id] = []; });
+  var orphan = [];
+  defs.forEach(function (d) {
+    if (!d || !d.id) return;
+    if (d.group && byGroup[d.group]) byGroup[d.group].push(d);
+    else orphan.push(d);
+  });
+  var order = groups.slice();
+  if (orphan.length) order.push({ id: '__other', label: 'Другие' });
+  order.forEach(function (g) {
+    var list = (g.id === '__other') ? orphan : byGroup[g.id];
+    if (!list || !list.length) return;
+    var groupEl = document.createElement('div');
+    groupEl.className = 'instr-group';
+    var title = document.createElement('div');
+    title.className = 'instr-group-title';
+    title.textContent = g.label || g.id;
+    groupEl.appendChild(title);
+    var row = document.createElement('div');
+    row.className = 'instr-chips';
+    list.forEach(function (d) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip instr-chip';
+      btn.setAttribute('data-instr-id', d.id);
+      btn.textContent = d.label || d.id;
+      if (d.tag) btn.title = d.tag;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', function () { onInstrumentChipClick(d.id); });
+      row.appendChild(btn);
+    });
+    groupEl.appendChild(row);
+    els.instrumentsPanel.appendChild(groupEl);
+  });
+}
+
+function paintInstruments() {
+  if (!els.instrumentsPanel) return;
+  var sel = state.instrumentsSel || [];
+  var limit = instrumentLimit();
+  Array.prototype.forEach.call(els.instrumentsPanel.querySelectorAll('.instr-chip'), function (btn) {
+    var id = btn.getAttribute('data-instr-id');
+    var active = sel.indexOf(id) >= 0;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  if (els.instrumentsCount) {
+    els.instrumentsCount.textContent = 'Выбрано ' + sel.length + ' из ' + limit;
+    els.instrumentsCount.classList.toggle('is-full', sel.length >= limit);
+  }
+  if (els.instrumentsClear) els.instrumentsClear.disabled = !sel.length;
+}
+
+function flashInstrumentsLimit() {
+  if (!els.instrumentsCount) return;
+  els.instrumentsCount.classList.add('instr-count--limit');
+  if (instrumentsLimitTimer) clearTimeout(instrumentsLimitTimer);
+  instrumentsLimitTimer = setTimeout(function () {
+    instrumentsLimitTimer = null;
+    if (els.instrumentsCount) els.instrumentsCount.classList.remove('instr-count--limit');
+  }, 900);
+}
+
+function onInstrumentChipClick(id) {
+  if (!id) return;
+  var sel = (state.instrumentsSel || []).slice();
+  var idx = sel.indexOf(id);
+  if (idx >= 0) {
+    sel.splice(idx, 1);
+  } else {
+    if (sel.length >= instrumentLimit()) {
+      flashInstrumentsLimit();
+      return;
+    }
+    sel.push(id);
+  }
+  applyInstrumentsSelection(sel);
+}
+
+function applyInstrumentsSelection(ids) {
+  var next = normalizeInstrumentIds(ids);
+  state.instrumentsSel = next;
+  state.instrumentsDirty = true;
+  if (!state.mode || typeof state.mode !== 'object') state.mode = {};
+  if (!state.mode.settings || typeof state.mode.settings !== 'object') state.mode.settings = {};
+  state.mode.settings.instruments = next.slice();
+  paintInstruments();
+  postMode(null);
 }
 
 /* ============================ Карточки жанров ============================ */
@@ -1811,6 +2073,14 @@ function readPlaybackCheckpoint() {
   }
 }
 
+function checkpointIsFresh(cp) {
+  if (!cp) return false;
+  var at = Number(cp.at) || 0;
+  // Чекпоинт без времени записи (legacy) считаем протухшим.
+  if (!at) return false;
+  return (Date.now() - at) <= RESUME_MAX_AGE_MS;
+}
+
 function writePlaybackCheckpoint(cp) {
   if (!cp || cp.id === undefined || cp.id === null) return;
   try {
@@ -1828,6 +2098,9 @@ function loadSavedPlaybackPosition(id) {
   if (!resumePlaybackEnabled()) return null;
   var cp = readPlaybackCheckpoint();
   if (!cp || cp.id !== String(id)) return null;
+  // Протухший чекпоинт (простой > RESUME_MAX_AGE_MS) не актуален: иначе после
+  // возврата трек стартовал бы из середины прошлой сессии.
+  if (!checkpointIsFresh(cp)) return null;
   // Чекпоинт повтора из истории не применяем к обычной live-загрузке.
   if (cp.replaying && !(state.replaying && state.replayTrack &&
       String(state.replayTrack.id) === cp.id)) {
@@ -1883,7 +2156,23 @@ function applyPendingResume() {
     if (pendingAutoplay) { pendingAutoplay = false; safePlay(); }
     return false;
   }
+  // Чекпоинт у самого конца трека не восстанавливаем: иначе трек «доиграл»
+  // бы через секунды после старта (раннее played_at/кроссфейд). Стартуем с 0.
+  // Порог не меньше длительности кроссфейда: иначе на первом же timeupdate
+  // запустился бы кроссфейд и трек пометился бы played через ~cf секунд.
+  var cfGuard = Number(getCrossfadeSec()) || 0;
+  var tailGuard = Math.max(RESUME_MIN_TAIL_SEC, cfGuard + 2);
+  if (want >= dur - tailGuard) {
+    pendingResume = null;
+    clearSavedPlaybackPosition(id);
+    if (pendingAutoplay) { pendingAutoplay = false; safePlay(); }
+    return false;
+  }
   var target = Math.max(0, Math.min(want, Math.max(0, dur - 0.25)));
+  if (DEBUG_AUDIO && window.console && console.log) {
+    console.log('[resume] want=' + want.toFixed(2) + ' target=' + target.toFixed(2) +
+      ' dur=' + dur.toFixed(2));
+  }
   try {
     els.player.currentTime = target;
   } catch (e) {
@@ -2147,15 +2436,24 @@ function markPlayedAndAdvance(finishedTrack) {
   state.advancing = true;
   setTimeout(function () { state.advancing = false; }, 4000);
   var id = finishedTrack ? finishedTrack.id : null;
+  if (DEBUG_AUDIO && window.console && console.log) {
+    var ctPlayed = els.player.currentTime;
+    var durPlayed = els.player.duration;
+    console.log('[played] id=' + id + ' ct=' + (isFinite(ctPlayed) ? ctPlayed.toFixed(2) : '?') +
+      ' dur=' + (isFinite(durPlayed) ? durPlayed.toFixed(2) : '?'));
+  }
   var wasReplay = state.replaying;
   if (id != null) clearSavedPlaybackPosition(id);
   wantResumeAfterReconnect = null;
 
   if (!wasReplay && id != null && !state.playedSent[String(id)]) {
     state.playedSent[String(id)] = true;
+    var playedSeq = ++state.reqSeq;
     apiPost('/api/radio/played', { id: id })
       .then(function (s) {
         state.advancing = false;
+        if (playedSeq < state.lastAppliedSeq) return;
+        state.lastAppliedSeq = playedSeq;
         if (s) { applyServerState(s); ensurePlaybackTrack(); }
         else pollState();
       })
@@ -2203,6 +2501,20 @@ function peekNextReadyTrack() {
   if (state.nowPlaying && state.ready.length && String(state.ready[0].id) === String(state.nowPlaying.id)) {
     next = state.ready[1] || null;
   }
+  // Устаревший state.ready может держать кандидатом трек, который уже звучит
+  // в главной деке (после свапа кроссфейда): ищем другой элемент ready.
+  var playingId = els.player.dataset.trackId ? String(els.player.dataset.trackId) : '';
+  if (next && playingId && String(next.id) === playingId) {
+    next = null;
+    for (var i = 0; i < state.ready.length; i++) {
+      var cand = state.ready[i];
+      if (!cand) continue;
+      if (String(cand.id) === playingId) continue;
+      if (state.nowPlaying && String(cand.id) === String(state.nowPlaying.id)) continue;
+      next = cand;
+      break;
+    }
+  }
   return next;
 }
 
@@ -2212,8 +2524,11 @@ function nextTrack() {
 }
 
 function maybePreloadNext() {
+  if (crossfade.active || crossfade.paused) return;
   var next = nextTrack();
   if (!next || !next.audio_url) return;
+  // Не предзагружаем трек, который уже в главной деке (устаревший state.ready).
+  if (els.player.dataset.trackId && String(next.id) === String(els.player.dataset.trackId)) return;
   if (state.preloadedId === String(next.id)) return;
   state.preloadedId = String(next.id);
   els.nextPlayer.dataset.trackId = String(next.id);
@@ -2254,18 +2569,28 @@ function maybeStartCrossfade() {
   if (crossfade.doneFromId && String(crossfade.doneFromId) === String(from.id)) return;
   var to = nextTrack();
   if (!to || !to.audio_url) return;
+  // Кроссфейд в тот же самый трек (устаревший state.ready) не начинаем.
+  if (String(to.id) === String(from.id)) return;
   if (state.preloadedId !== String(to.id) || els.nextPlayer.dataset.trackId !== String(to.id)) maybePreloadNext();
   if (els.nextPlayer.dataset.trackId !== String(to.id)) return;
+  // Сброс next-деки в ноль мог не сработать (файл ещё не загружен): тогда
+  // кроссфейд стартовал бы из середины входящего трека. Пробуем ещё раз,
+  // а если не вышло — не начинаем кроссфейд (трек доиграет, придёт ended).
+  try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
+  if (els.nextPlayer.currentTime > 0.5) {
+    try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
+    if (els.nextPlayer.currentTime > 0.5) return;
+  }
   crossfade.active = true;
   crossfade.paused = false;
   crossfade.fromTrack = from;
   crossfade.toTrack = to;
   crossfade.durSec = cf;
+  crossfade.startedAt = Date.now();
   crossfade.progress = 0;
   var token = ++crossfade.token;
   var useGraph = !!(audioGraph.ready && audioGraph.ctx && audioGraph.curGain && audioGraph.nextGain);
   crossfade.useGraph = useGraph;
-  try { els.nextPlayer.currentTime = 0; } catch (e) { /* noop */ }
   if (useGraph) {
     try {
       els.player.volume = 1;
@@ -2317,6 +2642,17 @@ function finishCrossfade(token) {
     var nt = els.nextPlayer.currentTime;
     if (isFinite(nt) && nt > 0) pos = nt;
   } catch (e) { /* noop */ }
+  // Позиция входящего трека не может превышать длительность кроссфейда:
+  // если next-дека играла не с нуля/дольше фейда, входящий стартовал бы
+  // глубоко внутри (и на loadedmetadata клампился бы к концу дорожки).
+  var cfDur = crossfade.durSec || getCrossfadeSec() || 0;
+  if (pos > cfDur + 1) pos = cfDur;
+  if (!(pos > 0)) pos = 0;
+  if (DEBUG_AUDIO && window.console && console.log) {
+    console.log('[cf] finish ' + (from ? from.id : '?') + ' -> ' + to.id +
+      ' pos=' + pos.toFixed(2) + ' cfDur=' + cfDur.toFixed(2) +
+      ' el=' + (crossfade.startedAt ? ((Date.now() - crossfade.startedAt) / 1000).toFixed(2) : '?'));
+  }
   pauseNextPlayer();
   // После свапа next-дека не должна звучать: её хвост дал бы эхо поверх
   // нового трека, пока nextGain ещё не сброшен в 0.
@@ -2435,6 +2771,12 @@ function onDeckEnded(deck) {
     finishCrossfade(crossfade.token);
     return;
   }
+  // Stale ended от старого src после свапа кроссфейда: новая загрузка уже
+  // сбросила currentTime, а событие ещё от старого файла — не списываем
+  // новый трек как доигранный.
+  var dd = els.player.duration;
+  var atRealEnd = els.player.ended === true || (isFinite(dd) && dd > 0 && els.player.currentTime >= dd - 0.75);
+  if (!atRealEnd) return;
   var t = state.replaying ? state.replayTrack : (deckId ? findTrackById(deckId) : state.nowPlaying);
   if (t) markPlayedAndAdvance(t);
 }
@@ -3250,6 +3592,8 @@ function resetAudioGraph() {
   suppressPauseBriefly();
   try { els.player.pause(); } catch (e) { /* noop */ }
   pauseNextPlayer();
+  // next-дека пересоздаётся пустой: сбрасываем preloadedId, иначе один кроссфейд пропустится.
+  state.preloadedId = null;
 
   var old = audioGraph.ctx;
   audioGraph.ctx = null;
@@ -3316,10 +3660,18 @@ function init() {
   renderGoalPills();
   renderLangPills();
   renderGenreCards();
+  renderInstruments();
   renderEqPresets();
   renderEqSliders();
   syncEqUi();
   applyStorageToUi();
+
+  if (els.instrumentsClear) {
+    els.instrumentsClear.addEventListener('click', function () {
+      if (!state.instrumentsSel || !state.instrumentsSel.length) return;
+      applyInstrumentsSelection([]);
+    });
+  }
 
   applyVolume();
   els.coverArt.style.background = coverGradient('ace-radio-empty');

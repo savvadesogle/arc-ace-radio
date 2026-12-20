@@ -239,7 +239,8 @@ preload-ит его во второй `<audio>`), а серверу в этот 
       "score_batch": 4,
       "duration": 180,
       "crossfade_sec": 6,
-      "diversity": { "enabled": true, "cooldown": 2, "strict": true }
+      "diversity": { "enabled": true, "cooldown": 2, "strict": true },
+      "instruments": []
     }
   },
   "cache": {
@@ -271,6 +272,9 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 - `mode.sampler` — только lowercase allowlist (`ab3`/`midpoint`/`euler16`/
   `euler`/`euler50`); `steps` канонизируются по сэмплеру (ab3=15,
   midpoint/euler16/euler=16, euler50=50).
+- `mode.settings.instruments` — акценты инструментов: список id из
+  `presets.INSTRUMENTS` (до `INSTRUMENT_LIMIT = 4`; неизвестные/дубли/
+  мусор отбрасываются `normalize_instruments`). По умолчанию `[]`.
 - `state.storage` — каталог WAV, реально используемый сейчас
   (`{tracks_dir, drive, free_gib}`); фронт показывает именно его.
 - `cache` — сводка для UI: `ready_count`, `generating_count` (все активные
@@ -327,7 +331,7 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Endpoint | Метод | Смысл |
 |---|---|---|
 | `/` (+ статика) | GET | `index.html`, `app.js`, `styles.css`, `presets.js` |
-| `/api/presets` | GET | Авторитетные списки `{goals, langs, genres, storage{default_tracks_dir, drives[]}}`; `storage.drives[]` = `{drive, root, free_gib, used_gib, is_default}`; фронт при недоступности остаётся на `presets.js` |
+| `/api/presets` | GET | Авторитетные списки `{goals, langs, genres, instruments, instrument_groups, instrument_limit, storage{default_tracks_dir, drives[]}}`; `instruments[]` = `{id, label, tag, group}`, `instrument_groups[]` = `{id, label}`, `instrument_limit = 4`; `storage.drives[]` = `{drive, root, free_gib, used_gib, is_default}`; фронт при недоступности остаётся на `presets.js` |
 | `/api/radio/state` | GET | Состояние эфира (5.1); фронт опрашивает каждые 2 с |
 | `/api/radio/mode` | POST | Смена режима (4.2); тело — полный объект режима, ответ — state |
 | `/api/radio/played` | POST | `{id}` закончившегося эфирного трека (4.3); ответ — state |
@@ -355,6 +359,15 @@ preload-ит его во второй `<audio>`), а серверу в этот 
   из жанровых пулов RU/EN. Эфир не останавливается ни при каком
   сбое NeuralDeep; `source` в результате позволяет диагностировать,
   откуда пришла идея.
+- **Акценты инструментов (`instruments`):** `generate_idea(...,
+  instruments=[ids])` добавляет в user-промпт требование включить
+  выбранные инструменты (по-русски с английским тегом: `Фортепиано
+  (piano), Саксофон (saxophone)`) и дословно указать каждый английский
+  тег в caption. После разбора ответа (и в fallback) недостающие теги
+  дописываются в конец caption как `, featuring <tag>, ...`
+  (идемпотентно, проверка — case-insensitive substring). В idea
+  возвращается `instruments: [id, ...]`; при пустом списке поведение и
+  форма ответа не меняются. `server.fallback_idea` делает то же самое.
 
 ## 7. Цели, жанры, языки, настройки генерации
 
@@ -395,6 +408,17 @@ preload-ит его во второй `<audio>`), а серверу в этот 
 | Обновление нотной записи (`score_batch`) | 4 | Параметр score batch в воркере |
 | Длительность (`duration`) | 180 — **минимум** | Clamp 180..300. На каждый трек один раз выбирается `random.randint(минимум, 300)`; фактическое значение идёт в NeuralDeep и в payload воркера. UI-опции минимума: 180/240/300 |
 | Кроссфейд (`crossfade_sec`) | 6 | Длина склейки треков, 0..12 с |
+| Акценты инструментов (`instruments`) | `[]` | До 4 id из палитры `presets.INSTRUMENTS` (32 инструмента, 6 групп); гарантированно попадают в английский caption и промпт планировщика идей |
+
+`settings.instruments` — единственный способ «заказать» конкретные
+инструменты: список нормализуется (`normalize_instruments`: только
+известные id, без дублей, максимум `INSTRUMENT_LIMIT = 4`) в
+`_valid_settings` при `POST /api/radio/mode` и при восстановлении
+режима. Выбранные инструменты уходят в `build_idea` →
+`neuraldeep.generate_idea(..., instruments=...)` / `fallback_idea(...)`;
+акценты гарантируются в английском `caption` (теги из `instruments[].tag`)
+и в промпте, а id попадают в `idea["instruments"]` и
+`track.generation.idea.instruments`.
 
 Payload в headless-воркер формируется из этих настроек: `caption`,
 `lyrics`, `abc=false`, `music=true`, `streaming=true`,
@@ -412,11 +436,11 @@ Payload в headless-воркер формируется из этих настр
 | `server.py` | Сервер радио: HTTP (`ThreadingHTTPServer`, порт 23800), продюсер/диспетчер генерации, запуск и менеджмент headless-воркеров (`GeneratorManager`), NeuralDeep, статика/WAV, legacy-прокси `/api/ace/*`, персистентность `state_db.json` |
 | `headless_generator.py` | Менеджер per-GPU воркеров: `PoolWorker`/`GeneratorManager` (stdlib): спавн `generator_worker.py`, JSON-Lines stdin/stdout, прогресс/`done`/`error`, health, restart, сбор логов, проверка привязки карт по логам |
 | `generator_worker.py` | Headless-воркер одного GPU (исполняется AceMusic venv python): `Pipeline`/`worker_commands` из пакета `acemusic`, резидентные модели, `op: generate/discard/health/shutdown`, пишет `music.wav` в `gen-out/<pool>/sessions/` |
-| `presets.py` | Авторитетные пресеты (28 жанров, 7 целей, языки, `DEFAULT_MODE`/`DEFAULT_SETTINGS`), отдаются `GET /api/presets`; `caption_tags`/`label_en` для caption |
+| `presets.py` | Авторитетные пресеты (28 жанров, 7 целей, языки, палитра `INSTRUMENTS`/`INSTRUMENT_GROUPS`/`INSTRUMENT_LIMIT`, `DEFAULT_MODE`/`DEFAULT_SETTINGS`), отдаются `GET /api/presets`; `caption_tags`/`label_en` для caption |
 | `index.html` | Разметка фронта «Нейро радио»: плеер, пилюли цели/языка, карточки жанров, расширенные настройки, история, EQ |
 | `app.js` | Логика фронта: поллинг state (2 с), POST mode/played, плеер + preload следующего трека + кроссфейд, WebAudio EQ/анализатор, волна, история (свежие сверху по `played_at→started_at→created_at`, `HH:MM` + длительность) и закладки (localStorage) |
 | `styles.css` | Стили фронта |
-| `presets.js` | Офлайн-копия пресетов (`window.RADIO_PRESETS`): goals/langs/genres. Fallback, если `/api/presets` недоступен. ID зафиксированы контрактом с сервером |
+| `presets.js` | Офлайн-копия пресетов (`window.RADIO_PRESETS`): goals/langs/genres/instrument_groups/instruments/instrument_limit. Fallback, если `/api/presets` недоступен. ID зафиксированы контрактом с сервером |
 | `neuraldeep.py` | Генерация идей/текстов через NeuralDeep API + локальный fallback. Ключ читается только здесь (env / `.env`) |
 | `test_neuraldeep.py` | Смок-тесты neuraldeep: `python test_neuraldeep.py` (offline fallback), `--live` — реальные вызовы API |
 | `state_db.json` | Персистентность (`mode`, `turbo`, `tracks_dir`, `ready`, `history`), атомарная запись; в `.gitignore` |

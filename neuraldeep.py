@@ -32,6 +32,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:  # presets.py sits beside this module (instrument palette + ids).
+    import presets as _presets
+except Exception:  # pragma: no cover - keeps the module importable standalone
+    _presets = None
+
 __all__ = [
     "generate_idea",
     "generate_fallback",
@@ -155,6 +160,48 @@ def _vocal_desc(lang: str, vocal_gender: str | None) -> str:
     return "English vocals" if lang == "en" else "Russian vocals"
 
 
+def _instrument_ids(instruments) -> list[str]:
+    """Normalized known instrument ids ([] for None/junk/without presets)."""
+    if _presets is None:
+        return []
+    return _presets.normalize_instruments(instruments)
+
+
+def _instrument_prompt_line(instruments) -> str:
+    """User-prompt requirement for user-picked instrument accents ('' if none)."""
+    ids = _instrument_ids(instruments)
+    if not ids:
+        return ""
+    items = _presets.instrument_objects(ids)
+    pairs = ", ".join(f"{item['label']} ({item['tag']})" for item in items)
+    tags = ", ".join(f'"{item["tag"]}"' for item in items)
+    return (
+        "Required instruments: the user explicitly asked to feature these "
+        f"instruments in the arrangement: {pairs}. "
+        f"The English caption MUST contain each of these English tags verbatim: {tags}. "
+        "Make the arrangement visibly rely on them and give each one a clear role "
+        "(lead, answer, accompaniment or rhythm is your choice)."
+    )
+
+
+def _ensure_instrument_tags(caption: str, instruments) -> str:
+    """Guarantee every requested instrument tag appears in the English caption.
+
+    Case-insensitive substring check; missing tags are appended once as
+    ", featuring <tag>, <tag>", so a second pass is a no-op (idempotent).
+    """
+    text = str(caption or "").strip()
+    tags = _presets.instrument_tags(instruments) if _presets is not None else []
+    if not tags:
+        return text
+    low = text.lower()
+    missing = [tag for tag in tags if tag.lower() not in low]
+    if not missing:
+        return text
+    suffix = "featuring " + ", ".join(missing)
+    return f"{text}, {suffix}" if text else suffix
+
+
 _SYSTEM = (
     "You generate song ideas for an AI music radio. "
     "Reply with ONE JSON object only, no markdown fences, no commentary. "
@@ -269,7 +316,7 @@ def _duration_budget_note(duration_sec, lang: str) -> str:
 def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
                  vocal_gender: str | None, goal_id: str,
                  duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
-                 recent_titles=None) -> str:
+                 recent_titles=None, instruments=None) -> str:
     mood, tempo = _goal_hint(goal_id)
     vocal = _vocal_desc(lang, vocal_gender)
     bpm = _coerce_positive_number(bpm_hint)
@@ -295,6 +342,9 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
         lang_line,
         bpm_line,
     ]
+    instrument_line = _instrument_prompt_line(instruments)
+    if instrument_line:
+        lines.append(instrument_line)
     note = _duration_budget_note(duration_sec, lang)
     if note:
         lines.append(note)
@@ -326,7 +376,7 @@ def _user_prompt(*, goal_label: str, genre_label_en: str, lang: str,
 def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: str,
                lang: str, vocal_gender: str | None,
                duration_sec=None, bpm_hint=None, caption_rewrite: str | None = None,
-               recent_titles=None,
+               recent_titles=None, instruments=None,
                max_attempts: int | None = None, timeout: float | None = None,
                max_tokens: int | None = None) -> dict:
     attempts = max(1, int(max_attempts or MAX_ATTEMPTS))
@@ -339,7 +389,8 @@ def _call_chat(api_key: str, *, goal_id: str, goal_label: str, genre_label_en: s
                 goal_label=goal_label, genre_label_en=genre_label_en, lang=lang,
                 vocal_gender=vocal_gender, goal_id=goal_id,
                 duration_sec=duration_sec, bpm_hint=bpm_hint,
-                caption_rewrite=caption_rewrite, recent_titles=recent_titles)},
+                caption_rewrite=caption_rewrite, recent_titles=recent_titles,
+                instruments=instruments)},
         ],
         "temperature": 0.85,
         "max_tokens": max_tokens or _max_tokens_for_duration(duration_sec),
@@ -646,7 +697,8 @@ def _fallback_lyrics(lang: str, key: str, rng: random.Random, duration_sec=None)
 
 
 def generate_fallback(*, goal_id, goal_label, genre_id, genre_label_ru,
-                      genre_label_en, lang, vocal_gender=None, duration_sec=None) -> dict:
+                      genre_label_en, lang, vocal_gender=None, duration_sec=None,
+                      instruments=None) -> dict:
     """Fully offline song idea from local templates (same shape as generate_idea)."""
     if lang not in ("ru", "en", "instrumental"):
         raise ValueError(f"lang must be 'ru' | 'en' | 'instrumental', got {lang!r}")
@@ -655,18 +707,23 @@ def generate_fallback(*, goal_id, goal_label, genre_id, genre_label_ru,
     mood, tempo = _goal_hint(goal_id)
     vocal = _vocal_desc(lang, vocal_gender)
     genre_en = (genre_label_en or genre_id or "music").strip()
+    instrument_ids = _instrument_ids(instruments)
     caption = f"{genre_en}, {mood}, {tempo}, {vocal}"
+    caption = _ensure_instrument_tags(caption, instrument_ids)
     if lang == "ru":
         title = rng.choice(_TITLES_RU)
     else:  # en + instrumental titles are English
         title = rng.choice(_TITLES_EN)
-    return {
+    idea = {
         "title": title,
         "caption": caption,
         "lyrics": _fallback_lyrics(lang, key, rng, duration_sec=duration_sec),
         "language": lang,
         "source": "fallback",
     }
+    if instrument_ids:
+        idea["instruments"] = list(instrument_ids)
+    return idea
 
 
 # --------------------------------------------------------------------------- entry point
@@ -761,19 +818,25 @@ def _ensure_vocal_tag(caption: str, lang: str, vocal_gender: str | None) -> str:
 
 def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_en,
                   lang, vocal_gender=None, duration_sec=None, bpm_hint=None,
-                  recent_titles=None) -> dict:
+                  recent_titles=None, instruments=None) -> dict:
     """Generate a song idea via NeuralDeep; on ANY API failure return offline fallback.
 
     lang: "ru" | "en" | "instrumental" (validated; ValueError otherwise).
+    instruments: optional list of instrument ids (presets.INSTRUMENTS) that the
+    user wants featured; every English tag is requested in the prompt and
+    guaranteed to appear in the returned caption.
     Result keys: title, caption, lyrics, language, source
-    ("neuraldeep" on API success, "fallback" otherwise).
+    ("neuraldeep" on API success, "fallback" otherwise), plus "instruments"
+    (normalized ids) when instruments were given.
     """
     if lang not in ("ru", "en", "instrumental"):
         raise ValueError(f"lang must be 'ru' | 'en' | 'instrumental', got {lang!r}")
+    instrument_ids = _instrument_ids(instruments)
     fallback_kwargs = dict(
         goal_id=goal_id, goal_label=goal_label, genre_id=genre_id,
         genre_label_ru=genre_label_ru, genre_label_en=genre_label_en,
         lang=lang, vocal_gender=vocal_gender, duration_sec=duration_sec,
+        instruments=instrument_ids,
     )
     api_key = load_key()
     if not api_key:
@@ -787,7 +850,8 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
                     api_key, goal_id=goal_id, goal_label=goal_label,
                     genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
                     duration_sec=duration_sec, bpm_hint=bpm_hint,
-                    recent_titles=recent_titles, max_tokens=max_tokens,
+                    recent_titles=recent_titles, instruments=instrument_ids,
+                    max_tokens=max_tokens,
                 )
             except NeuralDeepError:
                 return generate_fallback(**fallback_kwargs)
@@ -805,7 +869,8 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
             return generate_fallback(**fallback_kwargs)
     except NeuralDeepError:
         return generate_fallback(**fallback_kwargs)
-    caption = _ensure_vocal_tag(parsed["caption"], lang, vocal_gender)
+    caption = _ensure_instrument_tags(
+        _ensure_vocal_tag(parsed["caption"], lang, vocal_gender), instrument_ids)
     # Soft post-check (vocal only): one caption-only retry when clearly outside 220..380.
     if lang != "instrumental" and not (CAPTION_VOCAL_MIN_CHARS <= len(caption) <= CAPTION_VOCAL_MAX_CHARS):
         log.warning("caption length %d outside %d-%d; one caption rewrite retry",
@@ -815,10 +880,11 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
                 api_key, goal_id=goal_id, goal_label=goal_label,
                 genre_label_en=genre_label_en, lang=lang, vocal_gender=vocal_gender,
                 duration_sec=duration_sec, bpm_hint=bpm_hint,
-                caption_rewrite=caption,
+                caption_rewrite=caption, instruments=instrument_ids,
                 max_attempts=1, timeout=CAPTION_REWRITE_TIMEOUT,
             )
-            new_caption = _ensure_vocal_tag(rewritten["caption"], lang, vocal_gender)
+            new_caption = _ensure_instrument_tags(
+                _ensure_vocal_tag(rewritten["caption"], lang, vocal_gender), instrument_ids)
             old_gap = _caption_out_of_range(caption)
             new_gap = _caption_out_of_range(new_caption) if new_caption else old_gap
             # Take the rewrite only when it lands in range, or when it clearly closes the gap.
@@ -828,10 +894,13 @@ def generate_idea(*, goal_id, goal_label, genre_id, genre_label_ru, genre_label_
                 log.warning("caption rewrite rejected (gap %d -> %d); keeping original", old_gap, new_gap)
         except Exception:
             pass  # keep original title/lyrics/caption if retry does not parse
-    return {
+    idea = {
         "title": parsed["title"],
         "caption": caption,
         "lyrics": "" if lang == "instrumental" else parsed["lyrics"],
         "language": lang,
         "source": "neuraldeep",
     }
+    if instrument_ids:
+        idea["instruments"] = list(instrument_ids)
+    return idea

@@ -995,7 +995,7 @@ def _ace_json(method, path, body=None, timeout=30, base=None):
 
 # ------------------------------------------------------------- idea fallback --
 
-def fallback_idea(goal, genre, lang, vocal_gender):
+def fallback_idea(goal, genre, lang, vocal_gender, instruments=None):
     """Internal caption/lyrics when NeuralDeep is unavailable.
 
     Lyrics stay empty for vocal tracks on purpose: a half-baked template
@@ -1005,6 +1005,10 @@ def fallback_idea(goal, genre, lang, vocal_gender):
     energy = goal.get("energy_en", "")
     tags = genre.get("caption_tags", "")
     parts = [p for p in (energy, tags) if p]
+    instrument_ids = P.normalize_instruments(instruments)
+    instrument_tag_list = P.instrument_tags(instrument_ids)
+    if instrument_tag_list:
+        parts.append("featuring " + ", ".join(instrument_tag_list))
     lang_hint = {"ru": "Russian language", "en": "English language",
                  "instrumental": "instrumental, no vocals"}.get(lang, "")
     if lang_hint:
@@ -1015,7 +1019,26 @@ def fallback_idea(goal, genre, lang, vocal_gender):
     caption = ", ".join(parts).strip(", ")
     title = f"{genre.get('label', genre.get('id', ''))} · {_fallback_phrase()}"
     return {"title": title, "caption": caption, "lyrics": "",
-            "language": lang, "source": "fallback"}
+            "language": lang, "source": "fallback",
+            "instruments": instrument_ids}
+
+
+def _ensure_instrument_caption(caption, instruments):
+    """Guarantee every requested instrument tag is in the English caption.
+
+    Case-insensitive substring check; missing tags are appended once as
+    ", featuring <tag>, <tag>" so a second pass is a no-op (idempotent).
+    """
+    text = str(caption or "").strip()
+    tags = P.instrument_tags(instruments)
+    if not tags:
+        return text
+    low = text.lower()
+    missing = [tag for tag in tags if tag.lower() not in low]
+    if not missing:
+        return text
+    suffix = "featuring " + ", ".join(missing)
+    return f"{text}, {suffix}" if text else suffix
 
 
 def _fallback_phrase():
@@ -1102,10 +1125,11 @@ def _recent_titles_for_prompt(limit=40):
 
 
 def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hint=None,
-               recent_titles=None):
+               recent_titles=None, instruments=None):
     """Ask NeuralDeep (if present), else the fallback. Never raises."""
     goal = P.GOAL_BY_ID.get(goal_id, P.GOAL_BY_ID["mix"])
     genre = P.GENRE_BY_ID.get(genre_id, P.GENRES[0])
+    instrument_ids = P.normalize_instruments(instruments)
     if NEURALDEEP_OK and _neuraldeep is not None:
         try:
             _nd_kwargs = {}
@@ -1115,6 +1139,8 @@ def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hin
                 _nd_kwargs["bpm_hint"] = bpm_hint
             if recent_titles:
                 _nd_kwargs["recent_titles"] = list(recent_titles)
+            if instrument_ids:
+                _nd_kwargs["instruments"] = list(instrument_ids)
             _call_kwargs = dict(
                 goal_id=goal_id,
                 goal_label=goal.get("label", goal_id),
@@ -1139,11 +1165,15 @@ def build_idea(goal_id, genre_id, lang, vocal_gender, duration_sec=None, bpm_hin
             if isinstance(idea, dict) and idea.get("caption"):
                 idea.setdefault("source", "neuraldeep")
                 idea.setdefault("language", lang)
+                idea["instruments"] = list(instrument_ids)
+                # Safety net when an older neuraldeep module did not cover the tags.
+                idea["caption"] = _ensure_instrument_caption(
+                    idea.get("caption"), instrument_ids)
                 return idea
             _log("[neuraldeep] returned no caption; falling back")
         except Exception as e:
             _log(f"[neuraldeep] generate_idea failed ({type(e).__name__}); falling back")
-    return fallback_idea(goal, genre, lang, vocal_gender)
+    return fallback_idea(goal, genre, lang, vocal_gender, instruments=instrument_ids)
 
 
 # ------------------------------------------------------------------ choices --
@@ -1344,6 +1374,7 @@ def _valid_settings(settings, base):
     out = dict(base) if isinstance(base, dict) else {}
     if not isinstance(settings, dict):
         out["duration"] = _min_duration_sec(out)
+        out["instruments"] = P.normalize_instruments(out.get("instruments", []))
         return out
     if settings.get("seed") is not None:
         v = _as_int(settings["seed"])
@@ -1393,6 +1424,12 @@ def _valid_settings(settings, base):
                     out["crossfade_sec"] = int(cf) if float(cf).is_integer() else cf
     if out.get("crossfade_sec") is None:
         out["crossfade_sec"] = 6
+    # instruments: user-picked instrument accents (ids from presets.INSTRUMENTS).
+    # An explicit key (even junk) is normalized; absent keeps the cleaned base.
+    if "instruments" in settings:
+        out["instruments"] = P.normalize_instruments(settings.get("instruments"))
+    else:
+        out["instruments"] = P.normalize_instruments(out.get("instruments", []))
     return out
 
 
@@ -2199,6 +2236,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
         duration_sec=_duration_sec,
         bpm_hint=int(pick_bpm) if pick_bpm else None,
         recent_titles=recent_titles,
+        instruments=settings.get("instruments") or [],
     )
     caption = (idea.get("caption") or "").strip()
     if pick_bpm:
@@ -2289,6 +2327,7 @@ def generate_one_track(mode, track=None, pool=None, pick=None):
             "duration_sec": _duration_sec,
             "bpm_hint": int(pick_bpm) if pick_bpm else None,
             "recent_titles": list(recent_titles or []),
+            "instruments": list(idea.get("instruments") or []),
         },
         "pick": {
             "genre_id": genre_id,
@@ -2754,7 +2793,10 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         if path == "/api/presets":
             self._send_json({"goals": P.GOALS, "genres": P.GENRES, "langs": P.LANGS,
-                             "storage": storage_presets()})
+                             "storage": storage_presets(),
+                             "instruments": P.INSTRUMENTS,
+                             "instrument_groups": P.INSTRUMENT_GROUPS,
+                             "instrument_limit": P.INSTRUMENT_LIMIT})
         elif path == "/api/radio/state":
             self._send_json(STATE.snapshot())
         elif path.startswith("/api/ace/"):

@@ -78,6 +78,96 @@ GENRES = [
 
 GENRE_BY_ID = {g["id"]: g for g in GENRES}
 
+# --- Instruments -------------------------------------------------------------
+# User-picked instrument accents (up to INSTRUMENT_LIMIT per track). The `tag`
+# is the English phrase that must appear verbatim in the AceMusic caption;
+# `label` is what the UI/prompt shows in Russian.
+INSTRUMENT_LIMIT = 4
+
+INSTRUMENT_GROUPS = [
+    {"id": "keys",    "label": "Клавишные"},
+    {"id": "strings", "label": "Струнные"},
+    {"id": "guitars", "label": "Гитары и бас"},
+    {"id": "winds",   "label": "Духовые"},
+    {"id": "drums",   "label": "Ударные и перкуссия"},
+    {"id": "synths",  "label": "Синтезаторы и электроника"},
+]
+
+INSTRUMENTS = [
+    {"id": "piano",          "label": "Фортепиано",             "tag": "piano",              "group": "keys"},
+    {"id": "epiano",         "label": "Электропиано",           "tag": "electric piano",     "group": "keys"},
+    {"id": "organ",          "label": "Орган Хаммонда",         "tag": "hammond organ",      "group": "keys"},
+    {"id": "pipe_organ",     "label": "Церковный орган",        "tag": "pipe organ",         "group": "keys"},
+    {"id": "synth_pad",      "label": "Синт-пэд",               "tag": "synth pad",          "group": "keys"},
+    {"id": "harpsichord",    "label": "Клавесин",               "tag": "harpsichord",        "group": "keys"},
+    {"id": "accordion",      "label": "Аккордеон",              "tag": "accordion",          "group": "keys"},
+    {"id": "violin",         "label": "Скрипка",                "tag": "violin",             "group": "strings"},
+    {"id": "cello",          "label": "Виолончель",             "tag": "cello",              "group": "strings"},
+    {"id": "string_section", "label": "Струнный оркестр",       "tag": "string section",     "group": "strings"},
+    {"id": "harp",           "label": "Арфа",                   "tag": "harp",               "group": "strings"},
+    {"id": "pizzicato",      "label": "Пиццикато",              "tag": "pizzicato strings",  "group": "strings"},
+    {"id": "acoustic_guitar","label": "Акустическая гитара",    "tag": "acoustic guitar",    "group": "guitars"},
+    {"id": "electric_guitar","label": "Электрогитара",          "tag": "electric guitar",    "group": "guitars"},
+    {"id": "clean_guitar",   "label": "Чистая электрогитара",   "tag": "clean electric guitar", "group": "guitars"},
+    {"id": "bass_guitar",    "label": "Бас-гитара",             "tag": "bass guitar",        "group": "guitars"},
+    {"id": "upright_bass",   "label": "Контрабас",              "tag": "upright bass",       "group": "guitars"},
+    {"id": "synth_bass",     "label": "Синт-бас",               "tag": "synth bass",         "group": "guitars"},
+    {"id": "saxophone",      "label": "Саксофон",               "tag": "saxophone",          "group": "winds"},
+    {"id": "trumpet",        "label": "Труба",                  "tag": "trumpet",            "group": "winds"},
+    {"id": "flute",          "label": "Флейта",                 "tag": "flute",              "group": "winds"},
+    {"id": "clarinet",       "label": "Кларнет",                "tag": "clarinet",           "group": "winds"},
+    {"id": "harmonica",      "label": "Губная гармоника",       "tag": "harmonica",          "group": "winds"},
+    {"id": "drum_kit",       "label": "Барабанная установка",   "tag": "drum kit",           "group": "drums"},
+    {"id": "brushed_drums",  "label": "Щётки (brushed drums)",  "tag": "brushed drums",      "group": "drums"},
+    {"id": "hand_drums",     "label": "Перкуссия (конги, бонги)","tag": "hand percussion",   "group": "drums"},
+    {"id": "tambourine",     "label": "Бубен-тамбурин",         "tag": "tambourine",         "group": "drums"},
+    {"id": "electronic_drums","label": "Электронные барабаны",  "tag": "electronic drums",   "group": "drums"},
+    {"id": "synth_lead",     "label": "Синт-лид",               "tag": "synth lead",         "group": "synths"},
+    {"id": "arpeggiator",    "label": "Арпеджиатор",            "tag": "arpeggiated synth",  "group": "synths"},
+    {"id": "synth_pluck",    "label": "Синт-плак",              "tag": "synth pluck",        "group": "synths"},
+    {"id": "choir_synth",    "label": "Хоровой синт",           "tag": "choir synth",        "group": "synths"},
+    {"id": "theremin",       "label": "Терменвокс",             "tag": "theremin",           "group": "synths"},
+]
+
+INSTRUMENTS_BY_ID = {i["id"]: i for i in INSTRUMENTS}
+
+
+def instrument_index():
+    """id -> instrument item mapping (same object as INSTRUMENTS_BY_ID)."""
+    return INSTRUMENTS_BY_ID
+
+
+def normalize_instruments(value) -> list[str]:
+    """Any input -> ordered list of up to INSTRUMENT_LIMIT known ids.
+
+    Non list/tuple (including strings) -> []. Items are stripped,
+    case-folded, unknown/non-string entries dropped, duplicates removed
+    (first occurrence wins) and the result is capped at INSTRUMENT_LIMIT.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for raw in value:
+        if not isinstance(raw, str):
+            continue
+        item_id = raw.strip().lower()
+        if item_id in INSTRUMENTS_BY_ID and item_id not in out:
+            out.append(item_id)
+            if len(out) >= INSTRUMENT_LIMIT:
+                break
+    return out
+
+
+def instrument_objects(ids) -> list[dict]:
+    """Instrument dicts for the valid ids, in the given order (unknown skipped)."""
+    return [INSTRUMENTS_BY_ID[i] for i in normalize_instruments(ids)]
+
+
+def instrument_tags(ids) -> list[str]:
+    """English caption tags for the valid ids, in the given order."""
+    return [INSTRUMENTS_BY_ID[i]["tag"] for i in normalize_instruments(ids)]
+
+
 # --- Goals -------------------------------------------------------------------
 # pool: genre ids the producer may randomly pick from (when genre not pinned).
 # langs: languages allowed for this goal (producer random-picks among them when
@@ -172,6 +262,8 @@ DEFAULT_SETTINGS = {
     "duration": 180,
     "crossfade_sec": 3,
     "diversity": {"enabled": True, "cooldown": 2, "strict": True},
+    # User-picked instrument accents (ids from INSTRUMENTS, at most 4).
+    "instruments": [],
 }
 
 DEFAULT_MODE = {
