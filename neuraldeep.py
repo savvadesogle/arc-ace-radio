@@ -160,9 +160,6 @@ def _vocal_desc(lang: str, vocal_gender: str | None) -> str:
     return "English vocals" if lang == "en" else "Russian vocals"
 
 
-INSTRUMENT_LEAD_WINDOW_CHARS = 60  # тег акцента должен звучать в первом окне caption
-
-
 def _instrument_ids(instruments) -> list[str]:
     """Normalized known instrument ids ([] for None/junk/without presets)."""
     if _presets is None:
@@ -182,11 +179,12 @@ def _instrument_prompt_line(instruments) -> str:
         "Required instruments: the user explicitly asked to feature these "
         f"instruments in the arrangement: {pairs}. "
         f"The English caption MUST contain each of these English tags verbatim: {tags}. "
-        "Name them in the caption's FIRST clause as the featured foreground instruments "
-        "(the first listed one carries the lead: an audible solo, melody or riff line). "
-        "Each one must be described as prominent and clearly audible, with a concrete "
-        "playing role and its own section or spotlight; never describe an accent as a "
-        "background bed, drone, wash, pad, texture or faint layer. "
+        "Give each one a concrete audible playing role that fits the genre and mood "
+        "(solo, melody line, riff, answering phrase, groove, chord stabs, sustained "
+        "chords - any of them may lead or support; do not impose a fixed hierarchy or "
+        "order). Each one must be clearly audible and recognizable somewhere in the "
+        "track, with its own moment in the arrangement; never reduce an accent to an "
+        "inaudible background wash, faint texture or afterthought. "
         "Do not exceed the system-prompt caption length limit even with these roles."
     )
 
@@ -195,9 +193,9 @@ def _ensure_instrument_tags(caption, instruments):
     """Guarantee every requested instrument tag appears in the English caption.
 
     Case-insensitive substring check; missing tags are appended once as
-    ", featuring <tag>, <tag>", and if no tag is named in the opening window
-    the caption gets a leading "featuring <tags>: " so the music LM weights
-    the accents from its first tokens. Idempotent: a second pass is a no-op.
+    ", featuring <tag>, <tag>", so a second pass is a no-op (idempotent).
+    The caption is otherwise left untouched (no forced lead-in prefix: the
+    instrument role is the planner's choice).
     """
     text = str(caption or "").strip()
     tags = _presets.instrument_tags(instruments) if _presets is not None else []
@@ -205,15 +203,10 @@ def _ensure_instrument_tags(caption, instruments):
         return text
     low = text.lower()
     missing = [tag for tag in tags if tag.lower() not in low]
-    if missing:
-        suffix = "featuring " + ", ".join(missing)
-        text = f"{text}, {suffix}" if text else suffix
-        low = text.lower()
-    if text:
-        head = low[:INSTRUMENT_LEAD_WINDOW_CHARS]
-        if not any(tag.lower() in head for tag in tags):
-            text = "featuring " + ", ".join(tags) + ": " + text
-    return text
+    if not missing:
+        return text
+    suffix = "featuring " + ", ".join(missing)
+    return f"{text}, {suffix}" if text else suffix
 
 
 _SYSTEM = (
