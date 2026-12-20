@@ -160,6 +160,9 @@ def _vocal_desc(lang: str, vocal_gender: str | None) -> str:
     return "English vocals" if lang == "en" else "Russian vocals"
 
 
+INSTRUMENT_LEAD_WINDOW_CHARS = 60  # тег акцента должен звучать в первом окне caption
+
+
 def _instrument_ids(instruments) -> list[str]:
     """Normalized known instrument ids ([] for None/junk/without presets)."""
     if _presets is None:
@@ -179,16 +182,22 @@ def _instrument_prompt_line(instruments) -> str:
         "Required instruments: the user explicitly asked to feature these "
         f"instruments in the arrangement: {pairs}. "
         f"The English caption MUST contain each of these English tags verbatim: {tags}. "
-        "Make the arrangement visibly rely on them and give each one a clear role "
-        "(lead, answer, accompaniment or rhythm is your choice)."
+        "Name them in the caption's FIRST clause as the featured foreground instruments "
+        "(the first listed one carries the lead: an audible solo, melody or riff line). "
+        "Each one must be described as prominent and clearly audible, with a concrete "
+        "playing role and its own section or spotlight; never describe an accent as a "
+        "background bed, drone, wash, pad, texture or faint layer. "
+        "Do not exceed the system-prompt caption length limit even with these roles."
     )
 
 
-def _ensure_instrument_tags(caption: str, instruments) -> str:
+def _ensure_instrument_tags(caption, instruments):
     """Guarantee every requested instrument tag appears in the English caption.
 
     Case-insensitive substring check; missing tags are appended once as
-    ", featuring <tag>, <tag>", so a second pass is a no-op (idempotent).
+    ", featuring <tag>, <tag>", and if no tag is named in the opening window
+    the caption gets a leading "featuring <tags>: " so the music LM weights
+    the accents from its first tokens. Idempotent: a second pass is a no-op.
     """
     text = str(caption or "").strip()
     tags = _presets.instrument_tags(instruments) if _presets is not None else []
@@ -196,10 +205,15 @@ def _ensure_instrument_tags(caption: str, instruments) -> str:
         return text
     low = text.lower()
     missing = [tag for tag in tags if tag.lower() not in low]
-    if not missing:
-        return text
-    suffix = "featuring " + ", ".join(missing)
-    return f"{text}, {suffix}" if text else suffix
+    if missing:
+        suffix = "featuring " + ", ".join(missing)
+        text = f"{text}, {suffix}" if text else suffix
+        low = text.lower()
+    if text:
+        head = low[:INSTRUMENT_LEAD_WINDOW_CHARS]
+        if not any(tag.lower() in head for tag in tags):
+            text = "featuring " + ", ".join(tags) + ": " + text
+    return text
 
 
 _SYSTEM = (

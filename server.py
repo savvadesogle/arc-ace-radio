@@ -1027,11 +1027,16 @@ def fallback_idea(goal, genre, lang, vocal_gender, instruments=None):
             "instruments": instrument_ids}
 
 
+INSTRUMENT_LEAD_WINDOW_CHARS = 60  # тег акцента должен звучать в первом окне caption
+
+
 def _ensure_instrument_caption(caption, instruments):
     """Guarantee every requested instrument tag is in the English caption.
 
     Case-insensitive substring check; missing tags are appended once as
-    ", featuring <tag>, <tag>" so a second pass is a no-op (idempotent).
+    ", featuring <tag>, <tag>", and if no tag is named in the opening window
+    the caption gets a leading "featuring <tags>: " (the music LM follows the
+    first tokens most closely). Idempotent: a second pass is a no-op.
     """
     text = str(caption or "").strip()
     tags = P.instrument_tags(instruments)
@@ -1039,10 +1044,15 @@ def _ensure_instrument_caption(caption, instruments):
         return text
     low = text.lower()
     missing = [tag for tag in tags if tag.lower() not in low]
-    if not missing:
-        return text
-    suffix = "featuring " + ", ".join(missing)
-    return f"{text}, {suffix}" if text else suffix
+    if missing:
+        suffix = "featuring " + ", ".join(missing)
+        text = f"{text}, {suffix}" if text else suffix
+        low = text.lower()
+    if text:
+        head = low[:INSTRUMENT_LEAD_WINDOW_CHARS]
+        if not any(tag.lower() in head for tag in tags):
+            text = "featuring " + ", ".join(tags) + ": " + text
+    return text
 
 
 def _fallback_phrase():
