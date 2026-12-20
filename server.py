@@ -1047,26 +1047,6 @@ def _ensure_instrument_caption(caption, instruments):
     return f"{text}, {suffix}" if text else suffix
 
 
-def _plan_caption_option(caption):
-    """`plan_caption` для acemusic или None (если значение непригодно).
-
-    LM сначала пишет собственный «план» (CoT) со своим описанием, и без
-    plan_caption DiT и музыкальные токены условливаются ИМ (caption_source
-    "cot"), а не нашим caption — акценты инструментов и стиль терялись.
-    plan_caption подставляет наш caption в план (replace_cot_caption).
-    Ограничения acemusic/options.py: ≤2048 символов, без model-маркеров,
-    не placeholder; пробелы схлопываются, как делает validate_options.
-    """
-    cap = " ".join(str(caption or "").split())
-    if not cap or len(cap) > 2048:
-        return None
-    if cap.casefold() in ("n/a", "none", "null"):
-        return None
-    if re.search(r"</?think>|<\|[^|]*\|>", cap):
-        return None
-    return cap
-
-
 def _fallback_phrase():
     return random.choice(P.TITLE_FALLBACK_PHRASES)
 
@@ -2433,12 +2413,6 @@ def generate_one_track(mode, track=None, pool=None, pick=None, cancel_check=None
         payload["bpm"] = int(pick_bpm)
     if FLASH_PRECISION:
         payload["flash_precision"] = FLASH_PRECISION
-    # Без plan_caption LM-план сам пишет описание и DiT условливается им
-    # (caption_source "cot") — наш caption с акцентами инструментов до модели
-    # не доходил. plan_caption ставит наш текст в план как условие.
-    _plan_cap = _plan_caption_option(caption)
-    if _plan_cap:
-        payload["plan_caption"] = _plan_cap
     # Full generation recipe, persisted with the track record and in the
     # <id>.json metadata sidecar (see TRACK METADATA block): exactly what was
     # asked from the idea generator and from the worker, with what settings.
