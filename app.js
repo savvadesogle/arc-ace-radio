@@ -142,6 +142,7 @@ var state = {
   // сервер — источник истины (синхронизация в syncInstrumentsFromServer).
   instrumentsSel: [],
   instrumentsDirty: false,
+  instrumentsSynced: false,   // сервер уже присылал mode.settings.instruments
   lastServerInstrumentsKey: undefined,
   mode: null,              // {goal, lang, genre_id, buffer, settings}
   nowPlaying: null,        // track | null (с сервера)
@@ -337,6 +338,27 @@ function langLabel(lang) {
   return LANG_LABELS[lang] || (lang || '—');
 }
 
+// Названия акцентов инструментов трека (id палитры -> русские подписи).
+// Сервер кладёт их в generation.idea.instruments (и у готовых, и у генерирующихся);
+// t.idea оставлен как старый/альтернативный путь.
+function trackInstrumentNames(t) {
+  var names = [];
+  if (!t) return names;
+  var ids = null;
+  if (t.idea && Array.isArray(t.idea.instruments)) ids = t.idea.instruments;
+  else if (t.generation && t.generation.idea && Array.isArray(t.generation.idea.instruments)) {
+    ids = t.generation.idea.instruments;
+  }
+  if (!ids) return names;
+  ids.forEach(function (id) {
+    var key = String(id == null ? '' : id);
+    if (!key) return;
+    var label = instrumentLabelById(key) || key;
+    if (names.indexOf(label) < 0) names.push(label);
+  });
+  return names;
+}
+
 function trackLine(t) {
   // «песня · по-английски · 174 BPM · 2:58»
   var parts = [];
@@ -346,14 +368,7 @@ function trackLine(t) {
   var dur = t.duration_sec || 0;
   if (dur) parts.push(fmtTime(dur));
   // Сохранённые акценты инструментов трека (id из палитры), если сервер их прислал.
-  var instrIds = (t.idea && Array.isArray(t.idea.instruments)) ? t.idea.instruments : [];
-  var instrNames = [];
-  instrIds.forEach(function (id) {
-    var key = String(id == null ? '' : id);
-    if (!key) return;
-    var label = instrumentLabelById(key) || key;
-    if (instrNames.indexOf(label) < 0) instrNames.push(label);
-  });
+  var instrNames = trackInstrumentNames(t);
   if (instrNames.length) parts.push('инструменты: ' + instrNames.join(', '));
   return parts.join(' · ');
 }
@@ -683,6 +698,26 @@ function currentModeFromUi() {
   if (isNaN(steps) || steps < 1) steps = 15;
   var storageUi = readStorageFromUi();
 
+  // Акценты инструментов: id из палитры (до instrument_limit), сервер — источник истины.
+  // Пока сервер ни разу не присылал settings.instruments, а пользователь сам ничего
+  // не выбирал (свежая вкладка до первого state), ключ НЕ отправляем — иначе первое
+  // же обновление режима до загрузки состояния сотрёт выбор, сделанный раньше.
+  var settingsOut = {
+    seed: seed,
+    sampler: normalizeSamplerValue(els.setSampler.value),
+    steps: steps,
+    redo: parseInt(els.setRedo.value, 10) || 16,
+    score_batch: parseInt(els.setScoreBatch.value, 10) || 4,
+    duration: readDurationFromUi(),
+    crossfade_sec: readCrossfadeFromUi(),
+    diversity: readDiversityFromUi(),
+    tracks_drive: storageUi.drive,
+    tracks_dir: storageUi.tracks_dir
+  };
+  if (state.instrumentsSynced || state.instrumentsDirty) {
+    settingsOut.instruments = state.instrumentsSel.slice();
+  }
+
   return {
     goal: state.mode ? state.mode.goal : 'mix',
     lang: state.mode ? state.mode.lang : 'all',
@@ -694,20 +729,7 @@ function currentModeFromUi() {
     // старый сервер их проигнорирует, новый подхватит откуда удобно.
     tracks_drive: storageUi.drive,
     tracks_dir: storageUi.tracks_dir,
-    settings: {
-      seed: seed,
-      sampler: normalizeSamplerValue(els.setSampler.value),
-      steps: steps,
-      redo: parseInt(els.setRedo.value, 10) || 16,
-      score_batch: parseInt(els.setScoreBatch.value, 10) || 4,
-      duration: readDurationFromUi(),
-      crossfade_sec: readCrossfadeFromUi(),
-      diversity: readDiversityFromUi(),
-      // Акценты инструментов: id из палитры (до instrument_limit), сервер — источник истины.
-      instruments: state.instrumentsSel.slice(),
-      tracks_drive: storageUi.drive,
-      tracks_dir: storageUi.tracks_dir
-    }
+    settings: settingsOut
   };
 }
 
@@ -1246,6 +1268,7 @@ function normalizeInstrumentIds(list) {
 function syncInstrumentsFromServer() {
   var settings = (state.mode && state.mode.settings) || {};
   var srv = normalizeInstrumentIds(settings.instruments);
+  state.instrumentsSynced = true;
   var srvKey = srv.join(',');
   if (state.instrumentsDirty) {
     if (srvKey === state.instrumentsSel.join(',')) {
@@ -1711,6 +1734,14 @@ function renderCacheReadyList() {
     meta.textContent = parts.join(' · ');
     texts.appendChild(title);
     texts.appendChild(meta);
+    // Акценты инструментов, с которыми трек сгенерирован (если сервер их прислал).
+    var instrNames = trackInstrumentNames(t);
+    if (instrNames.length) {
+      var instrEl = document.createElement('div');
+      instrEl.className = 'cache-meta cache-instr';
+      instrEl.textContent = 'инструменты: ' + instrNames.join(', ');
+      texts.appendChild(instrEl);
+    }
     var status = document.createElement('span');
     status.className = 'cache-status';
     status.textContent = i === 0 ? 'Следующий · готово' : 'готово';
@@ -1754,6 +1785,14 @@ function renderCacheGenerating() {
     var meta = document.createElement('div');
     meta.className = 'cache-gen-meta';
     meta.textContent = parts.join(' · ');
+    // Акценты инструментов, с которыми идёт генерация (generation.idea.instruments).
+    var genInstrEl = null;
+    var genInstrNames = trackInstrumentNames(g);
+    if (genInstrNames.length) {
+      genInstrEl = document.createElement('div');
+      genInstrEl.className = 'cache-gen-meta cache-instr';
+      genInstrEl.textContent = 'инструменты: ' + genInstrNames.join(', ');
+    }
     var p = (g.progress && typeof g.progress === 'object') ? g.progress : null;
     var current = p && typeof p.current === 'number' ? p.current : null;
     var total = p && typeof p.total === 'number' ? p.total : null;
@@ -1779,6 +1818,7 @@ function renderCacheGenerating() {
     prog.textContent = progressParts.length ? progressParts.join(' · ') : 'Генерация…';
     card.appendChild(head);
     card.appendChild(meta);
+    if (genInstrEl) card.appendChild(genInstrEl);
     card.appendChild(bar);
     card.appendChild(prog);
     els.cacheGenerating.appendChild(card);

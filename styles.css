@@ -522,6 +522,16 @@ body {
 @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.72); } }
 .cache-gen-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cache-gen-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+/* Акценты инструментов трека/генерации в «Кэше эфира»: отдельной строкой,
+   с переносом — длинный список не должен обрезаться многоточием .cache-meta. */
+.cache-meta.cache-instr,
+.cache-gen-meta.cache-instr {
+  color: var(--accent);
+  margin-top: 3px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 .cache-gen-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .cache-gen-list .cache-gen { margin-top: 0; }
 .cache-planned {
